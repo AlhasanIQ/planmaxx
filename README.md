@@ -254,7 +254,7 @@ public GitHub Releases API at review startup; set
 
 ## Development
 
-Requires Go 1.25+ and Bun.
+Requires Go 1.25+ and Bun 1.5.0 (the version CI and releases pin).
 
 ```bash
 cd web && bun install
