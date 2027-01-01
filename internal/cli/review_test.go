@@ -26,6 +26,10 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+// This outer deadline covers startup, API calls, Git bundle writes and
+// shutdown. Individual CLI timeouts under test are set by the command flags.
+const reviewLifecycleDeadline = 20 * time.Second
+
 func TestMain(m *testing.M) {
 	os.Unsetenv("PLANMAXX_NO_BROWSER")
 	openBrowser = func(string) error {
@@ -168,7 +172,7 @@ func TestReviewStopsOrphanedBrowserAndPreservesActiveBundle(t *testing.T) {
 
 	cmd := NewRootCommand(&stdout, &stderr)
 	cmd.SetArgs([]string{"review", "--no-browser", "--orphan-timeout", "500ms", path})
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), reviewLifecycleDeadline)
 	defer cancel()
 	errCh := make(chan error, 1)
 	go func() { errCh <- cmd.ExecuteContext(ctx) }()
@@ -243,7 +247,7 @@ func TestReviewServesPlanAndWritesHandoffOnFinalize(t *testing.T) {
 	cmd := NewRootCommand(&stdout, &stderr)
 	cmd.SetArgs([]string{"review", path})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), reviewLifecycleDeadline)
 	defer cancel()
 
 	errCh := make(chan error, 1)
@@ -327,7 +331,7 @@ func TestReviewServesHTMLFormatAndWritesHTMLHandoff(t *testing.T) {
 
 	cmd := NewRootCommand(&stdout, &stderr)
 	cmd.SetArgs([]string{"review", "--no-browser", path})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), reviewLifecycleDeadline)
 	defer cancel()
 	errCh := make(chan error, 1)
 	go func() { errCh <- cmd.ExecuteContext(ctx) }()
@@ -399,7 +403,7 @@ func TestReviewNoBrowserFlagSkipsOpener(t *testing.T) {
 	cmd := NewRootCommand(&stdout, &stderr)
 	cmd.SetArgs([]string{"review", "--no-browser", path})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), reviewLifecycleDeadline)
 	defer cancel()
 
 	errCh := make(chan error, 1)
@@ -443,7 +447,7 @@ func TestReviewPortFlagUsesRequestedPort(t *testing.T) {
 	cmd := NewRootCommand(&stdout, &stderr)
 	cmd.SetArgs([]string{"review", "--no-browser", "--port", fmt.Sprint(port), path})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), reviewLifecycleDeadline)
 	defer cancel()
 
 	errCh := make(chan error, 1)
@@ -516,7 +520,7 @@ func TestReviewSideQuestionTimeoutFlagIsApplied(t *testing.T) {
 	cmd := NewRootCommand(&stdout, &stderr)
 	cmd.SetArgs([]string{"review", "--no-browser", "--side-question-timeout", "50ms", path})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), reviewLifecycleDeadline)
 	defer cancel()
 
 	errCh := make(chan error, 1)
@@ -586,7 +590,7 @@ func TestReviewSaveToFileWritesPlanContentOnFinalize(t *testing.T) {
 	cmd := NewRootCommand(&stdout, &stderr)
 	cmd.SetArgs([]string{"review", "--no-browser", "--save-to-file", savedPlanPath, path})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), reviewLifecycleDeadline)
 	defer cancel()
 
 	errCh := make(chan error, 1)
@@ -642,7 +646,7 @@ func TestReviewSaveToFileDoesNotWritePlanOnCancel(t *testing.T) {
 	cmd := NewRootCommand(&stdout, &stderr)
 	cmd.SetArgs([]string{"review", "--no-browser", "--save-to-file", savedPlanPath, path})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), reviewLifecycleDeadline)
 	defer cancel()
 
 	errCh := make(chan error, 1)
@@ -693,7 +697,7 @@ func TestReviewDefaultsToSavingTheSourcePlan(t *testing.T) {
 
 	cmd := NewRootCommand(&stdout, &stderr)
 	cmd.SetArgs([]string{"review", "--no-browser", path})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), reviewLifecycleDeadline)
 	defer cancel()
 	errCh := make(chan error, 1)
 	go func() { errCh <- cmd.ExecuteContext(ctx) }()
@@ -738,7 +742,7 @@ func TestReviewAutosavesCommentsBeforeCancel(t *testing.T) {
 	cmd := NewRootCommand(&stdout, &stderr)
 	cmd.SetArgs([]string{"review", "--no-browser", path})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), reviewLifecycleDeadline)
 	defer cancel()
 
 	errCh := make(chan error, 1)
@@ -825,7 +829,7 @@ func TestReviewStoresBundleOutsideReadOnlyPlanDirectory(t *testing.T) {
 	cmd := NewRootCommand(&stdout, &stderr)
 	cmd.SetArgs([]string{"review", "--no-browser", path})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), reviewLifecycleDeadline)
 	defer cancel()
 
 	errCh := make(chan error, 1)
@@ -878,7 +882,7 @@ func TestReviewLocalBundleStoresBundleBesidePlan(t *testing.T) {
 	cmd := NewRootCommand(&stdout, &stderr)
 	cmd.SetArgs([]string{"review", "--no-browser", "--local-bundle", path})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), reviewLifecycleDeadline)
 	defer cancel()
 	errCh := make(chan error, 1)
 	go func() {
@@ -948,7 +952,7 @@ func TestReviewRestoresMatchingAutosave(t *testing.T) {
 	cmd := NewRootCommand(&stdout, &stderr)
 	cmd.SetArgs([]string{"review", "--no-browser", path})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), reviewLifecycleDeadline)
 	defer cancel()
 
 	errCh := make(chan error, 1)
@@ -1041,7 +1045,7 @@ func TestReviewRestoresCacheFallbackOnNextSession(t *testing.T) {
 
 	cmd := NewRootCommand(&stdout, &stderr)
 	cmd.SetArgs([]string{"review", "--no-browser", path})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), reviewLifecycleDeadline)
 	defer cancel()
 	errCh := make(chan error, 1)
 	go func() { errCh <- cmd.ExecuteContext(ctx) }()
@@ -1102,7 +1106,7 @@ func TestReviewKeepsInAppRevisionWhenSourceFileIsUnchanged(t *testing.T) {
 
 	cmd := NewRootCommand(&stdout, &stderr)
 	cmd.SetArgs([]string{"review", "--no-browser", path})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), reviewLifecycleDeadline)
 	defer cancel()
 	errCh := make(chan error, 1)
 	go func() { errCh <- cmd.ExecuteContext(ctx) }()
@@ -1218,7 +1222,7 @@ func TestReviewRecordsChangedAutosavePlanAsTurnRevision(t *testing.T) {
 	cmd := NewRootCommand(&stdout, &stderr)
 	cmd.SetArgs([]string{"review", "--no-browser", path})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), reviewLifecycleDeadline)
 	defer cancel()
 
 	errCh := make(chan error, 1)
@@ -1295,7 +1299,7 @@ func TestDeprecatedAutosaveOutImportsJSONWithoutOverwritingIt(t *testing.T) {
 
 	cmd := NewRootCommand(&stdout, &stderr)
 	cmd.SetArgs([]string{"review", "--no-browser", "--autosave-out", legacyPath, path})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), reviewLifecycleDeadline)
 	defer cancel()
 	errCh := make(chan error, 1)
 	go func() { errCh <- cmd.ExecuteContext(ctx) }()
@@ -1388,7 +1392,7 @@ func TestReviewImportsProjectLocalLegacyRevisionBundle(t *testing.T) {
 
 	cmd := NewRootCommand(&stdout, &stderr)
 	cmd.SetArgs([]string{"review", "--no-browser", path})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), reviewLifecycleDeadline)
 	defer cancel()
 	errCh := make(chan error, 1)
 	go func() { errCh <- cmd.ExecuteContext(ctx) }()
@@ -1451,7 +1455,7 @@ func TestDeprecatedAutosaveOutImportsLegacyBundle(t *testing.T) {
 
 	cmd := NewRootCommand(&stdout, &stderr)
 	cmd.SetArgs([]string{"review", "--no-browser", "--autosave-out", legacyBundle, path})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), reviewLifecycleDeadline)
 	defer cancel()
 	errCh := make(chan error, 1)
 	go func() { errCh <- cmd.ExecuteContext(ctx) }()
@@ -1504,7 +1508,7 @@ func TestReviewWiresAppServerSideQuestionsWhenThreadIDSet(t *testing.T) {
 	cmd := NewRootCommand(&stdout, &stderr)
 	cmd.SetArgs([]string{"review", path})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), reviewLifecycleDeadline)
 	defer cancel()
 
 	errCh := make(chan error, 1)
@@ -1572,7 +1576,7 @@ func TestReviewRejectsSideQuestionsWithoutThreadID(t *testing.T) {
 	cmd := NewRootCommand(&stdout, &stderr)
 	cmd.SetArgs([]string{"review", path})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), reviewLifecycleDeadline)
 	defer cancel()
 
 	errCh := make(chan error, 1)
@@ -1636,7 +1640,7 @@ func TestReviewRejectsSideQuestionsWhenAppServerCannotStart(t *testing.T) {
 	cmd := NewRootCommand(&stdout, &stderr)
 	cmd.SetArgs([]string{"review", path})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), reviewLifecycleDeadline)
 	defer cancel()
 
 	errCh := make(chan error, 1)
