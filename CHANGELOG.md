@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## v0.10.0 - 2027-01-01
+## v0.10.1 - 2027-01-01
 
 - Search the document, filter sections by discussion, and move through
   comments in source order. Adjust text size and focus mode on desktop or mobile.
@@ -11,7 +11,8 @@
   when recognizing Markdown tables.
 - Check Codex forks without starting a turn and inspect Claude Code or Grok
   Build capabilities with `doctor --agent`. Diagnose or snapshot local bundles
-  even if the user state directory is unavailable.
+  even if the user state directory is unavailable. Match review processes by
+  the supplied or resolved absolute path, including Windows short paths.
 - Resume interrupted reviews and suppress automatic browser launches with
   `PLANMAXX_NO_BROWSER=1`. End-to-end tests now explicitly disable the system
   browser on all platforms.

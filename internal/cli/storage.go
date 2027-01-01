@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 
@@ -109,7 +110,7 @@ func newDoctorCommand(stdout io.Writer) *cobra.Command {
 				fmt.Fprintf(stdout, "Bundle write lock: free (%s)\n", marker)
 			}
 
-			processes, processErr := matchingReviewProcesses(paths.plan)
+			processes, processErr := matchingReviewProcesses(paths.plan, args[0])
 			if processErr != nil {
 				fmt.Fprintf(stdout, "Matching review processes: unavailable (%v)\n", processErr)
 			} else if len(processes) == 0 {
@@ -251,7 +252,20 @@ func newSnapshotCommand(stdout io.Writer) *cobra.Command {
 	return cmd
 }
 
-func matchingReviewProcesses(planPath string) ([]string, error) {
+func matchingReviewProcesses(canonical, planArg string) ([]string, error) {
+	// A running review may use the original symlink or Windows short path.
+	absolute, err := filepath.Abs(planArg)
+	if err != nil {
+		return nil, err
+	}
+	normalize := func(s string) string {
+		if runtime.GOOS == "windows" {
+			return strings.ToLower(filepath.FromSlash(s))
+		}
+		return s
+	}
+	paths := regexp.QuoteMeta(normalize(canonical)) + "|" + regexp.QuoteMeta(normalize(absolute))
+	planArgPattern := regexp.MustCompile(`[\s'"](?:` + paths + `)(?:[\s'"]|$)`)
 	out, err := processList()
 	if err != nil {
 		return nil, err
@@ -259,14 +273,9 @@ func matchingReviewProcesses(planPath string) ([]string, error) {
 	var matches []string
 	for _, line := range strings.Split(string(out), "\n") {
 		trimmed := strings.TrimSpace(line)
-		comparison := trimmed
-		comparedPlanPath := planPath
-		if runtime.GOOS == "windows" {
-			comparison = strings.ToLower(comparison)
-			comparedPlanPath = strings.ToLower(comparedPlanPath)
-		}
+		comparison := normalize(trimmed)
 		isReview := strings.Contains(comparison, "planmaxx") && strings.Contains(comparison, " review ")
-		if isReview && strings.Contains(comparison, comparedPlanPath) {
+		if isReview && planArgPattern.MatchString(comparison) {
 			matches = append(matches, trimmed)
 		}
 	}

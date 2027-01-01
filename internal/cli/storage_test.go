@@ -47,6 +47,23 @@ func TestDoctorReportsBundleLegacyStorageAndProcesses(t *testing.T) {
 	}
 }
 
+func TestMatchingReviewProcessesUsesBothAbsolutePathSpellings(t *testing.T) {
+	dir := t.TempDir()
+	canonical := filepath.Join(dir, "long name", "plan [1].md")
+	alias := filepath.Join(dir, "LONGNA~1", "plan [1].md")
+	old := processList
+	t.Cleanup(func() { processList = old })
+	processList = func() ([]byte, error) {
+		return []byte("1 planmaxx review \"" + canonical + "\" --local-bundle\n" +
+			"2 planmaxx review " + alias + "\n" +
+			"3 planmaxx review " + alias + ".bak\n"), nil
+	}
+	got, err := matchingReviewProcesses(canonical, alias)
+	if err != nil || len(got) != 2 || !strings.HasPrefix(got[0], "1 ") || !strings.HasPrefix(got[1], "2 ") {
+		t.Fatalf("matching reviews = %v, error = %v", got, err)
+	}
+}
+
 func TestDoctorAndSnapshotReadLocalBundleWithoutUserState(t *testing.T) {
 	oldStateDir := userStateDir
 	userStateDir = func() (string, error) { return "", errors.New("user state unavailable") }
