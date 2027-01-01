@@ -38,6 +38,14 @@ func TestBrowserDiffRegression(t *testing.T) {
 	if os.Getenv("PLANMAXX_BROWSER_E2E") != "1" {
 		t.Skip("set PLANMAXX_BROWSER_E2E=1 to run the Playwright regression")
 	}
+	t.Run("edit HTML and preserve source", func(t *testing.T) {
+		plan := "<!doctype html>\n<style>h1{color:green}</style>\n<h1 id=title>One &amp; two</h1><p>Hello <em>there</em>!</p><script>hidden()</script>\n"
+		runBrowserRegression(t, session.NewWithFormat("browser-edit-html", plan, planformat.HTML), "edit-html")
+	})
+	t.Run("edit Markdown and preserve source", func(t *testing.T) {
+		runBrowserRegression(t, session.New("browser-edit-markdown", "# Team\n\n- Review\n  - **again**\n"), "edit-markdown")
+	})
+
 	t.Run("standalone manual review", func(t *testing.T) {
 		before := "# Manual review\n\nKeep this step."
 		after := "# Manual review\n\nKeep this safer step."

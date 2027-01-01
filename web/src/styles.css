@@ -1823,7 +1823,7 @@
   background: none;
 }
 .agent-status.is-unavailable .agent-status-detail { display:none }
-.feedback-counts { margin-left: auto }
+.feedback-counts { margin-left: auto; white-space: nowrap }
 .feedback-counts + .topbar-actions { margin-left: 8px }
 main:not(.reading-focus):has(.is-inline.plan-with-comment-rail:not(.has-html-preview)) { max-width: 962px }
 main[data-reading-size="1"] { --reading-font-size: 15px }
@@ -1887,7 +1887,7 @@ body:has(.document-outline-island) .topbar-shell { padding-left: 62px }
   main:not(.reading-focus) .is-inline:not(.has-html-preview) .document-outline-item span { white-space: normal; overflow-wrap:anywhere }
   body:has(main:not(.reading-focus) .is-inline:not(.has-html-preview) > .document-outline-island) .topbar-shell { padding-left: 20px }
 }
-@media(max-width: 1120px) {
+@media(max-width: 1220px) {
   .topbar-shell .feedback-counts { display:none }
   .feedback-counts + .topbar-actions { margin-left:auto }
 }

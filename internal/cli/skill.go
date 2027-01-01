@@ -84,6 +84,11 @@ const (
 )
 
 var legacyManagedSkillHashes = map[string]struct{}{
+	// Stock v0.10.1 Codex, Claude Code, and Grok Build skill templates.
+	"9a0e5808076d13482cded0fd808c8bc2b29bb7b32245cd80e1f387d79959287e": {},
+	"04ab02ffaaa0ddda343780141d949629e3fdded0a1ee62c273c8364fbc4523f3": {},
+	"3e9c4041708b2a2e7b16beedd8b5c8221daab9af963149871d2c96442ba940e2": {},
+
 	// Stock v0.9.3 skills, before harness-specific invocation policies.
 	"729e182260108ba3fdb37558258dcfa9397dc6c09aa2aee588f2226266ab4636": {},
 	"c922001159bfff083c5011dd7649e54fc3c1ff8524eda039d0abbbdecf4e0ee9": {},

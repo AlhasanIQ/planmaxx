@@ -1,3 +1,5 @@
+import { createReadingSearch } from "./readingSearch";
+
 // This script is the only executable code allowed inside an HTML-plan preview.
 // Authored scripts and event handlers are removed before it is injected, and a
 // per-render CSP nonce prevents the reviewed document from adding executable
@@ -10,6 +12,14 @@ export const htmlPreviewBridgeScript = String.raw`
   const config = window.__PLANMAXX_PREVIEW__ || { lineStarts: [0] };
   const markerPattern = /^planmaxx-text:(\d+):(\d+):(\d+):(0|1)$/;
   const textEntries = [];
+  const { searchText, findReadingMatches, matchOffsets } = (${createReadingSearch.toString()})();
+  let findOpen = false;
+  let findRequest = null;
+  let findRange = null;
+  let findLines = null;
+  let findQuery = "";
+  let findMatches = [];
+  let findStyle = null;
   let annotations = [];
   let disabled = false;
   let hoverTarget = null;
@@ -22,6 +32,133 @@ export const htmlPreviewBridgeScript = String.raw`
   let pingedAnnotationId = null;
   let pingTimer = 0;
   const inlineSlots = new Map();
+
+  function indexFindLines() {
+    const lines = [];
+    const styles = new Map();
+    const parents = new Map();
+    const range = document.createRange();
+
+    function styleOf(element) {
+      if (!styles.has(element)) styles.set(element, getComputedStyle(element));
+      return styles.get(element);
+    }
+
+    function blockFor(element) {
+      if (parents.has(element)) return parents.get(element);
+      const style = styleOf(element);
+      const block = (style.display === "inline" || style.display === "contents") && element.parentElement
+        ? blockFor(element.parentElement) : element;
+      parents.set(element, block);
+      return block;
+    }
+
+    for (const { node } of textEntries) {
+      const element = node.parentElement;
+      if (!element || !document.body.contains(element) || element.closest("script, style, textarea, noscript, template")) continue;
+      const style = styleOf(element);
+      if (style.visibility !== "visible" || Number(style.opacity) === 0) continue;
+      range.selectNodeContents(node);
+      if (!range.getClientRects().length && node.data.trim()) continue;
+      const block = blockFor(element);
+      let line = lines.at(-1);
+      if (!line || line.block !== block) {
+        line = { block, raw: "", parts: [] };
+        lines.push(line);
+      }
+      const previous = line.parts.at(-1)?.node;
+      if (previous && previous.parentNode === node.parentNode) {
+        let sibling = previous.nextSibling;
+        while (sibling && sibling !== node) {
+          if (sibling.nodeName === "BR") {
+            line.raw += " ";
+            break;
+          }
+          sibling = sibling.nextSibling;
+        }
+      }
+      line.parts.push({ node, start: line.raw.length });
+      line.raw += node.data;
+    }
+    return lines.map((line) => ({ text: searchText(line.raw), target: line }));
+  }
+
+  function rangeForFindMatch(match) {
+    const { target } = match;
+    const [start, end] = matchOffsets(target.raw, match.start, match.end);
+    const first = target.parts.find((part) => part.start + part.node.length > start);
+    const last = target.parts.find((part) => part.start + part.node.length >= end);
+    if (!first || !last) return null;
+    const range = document.createRange();
+    range.setStart(first.node, Math.max(0, start - first.start));
+    range.setEnd(last.node, Math.max(0, end - last.start));
+    return range;
+  }
+
+  function revealFindRange(range) {
+    const element = range.startContainer.parentElement;
+    for (let parent = element; parent && parent !== document.body; parent = parent.parentElement) {
+      const style = getComputedStyle(parent);
+      const horizontal = parent.scrollWidth > parent.clientWidth && /auto|scroll|hidden/.test(style.overflowX);
+      const vertical = parent.scrollHeight > parent.clientHeight && /auto|scroll|hidden/.test(style.overflowY);
+      if (!horizontal && !vertical) continue;
+      const rect = range.getBoundingClientRect();
+      const box = parent.getBoundingClientRect();
+      const left = horizontal && (rect.left < box.left || rect.right > box.right)
+        ? rect.left - box.left - 8 : 0;
+      const top = vertical && (rect.top < box.top || rect.bottom > box.bottom)
+        ? rect.top - box.top - 8 : 0;
+      if (left || top) parent.scrollBy({ top, left, behavior: "instant" });
+    }
+    const hit = range.getBoundingClientRect();
+    if (hit.top < 30 || hit.bottom > window.innerHeight - 30 || hit.left < 0 || hit.right > window.innerWidth) {
+      element?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+      const moved = range.getBoundingClientRect();
+      if (moved.top < 30 || moved.bottom > window.innerHeight - 30) {
+        window.scrollBy({ top: moved.top - window.innerHeight / 2, behavior: "instant" });
+      }
+    }
+  }
+
+  function paintFindRange() {
+    if (!window.CSS?.highlights || !window.Highlight) return false;
+    if (findRange) {
+      if (!findStyle) {
+        findStyle = document.createElement("style");
+        findStyle.textContent = "::highlight(planmaxx-preview-find){background:#fde047;color:#171717}";
+        document.head.appendChild(findStyle);
+      }
+      CSS.highlights.set("planmaxx-preview-find", new Highlight(findRange));
+    } else {
+      CSS.highlights.delete("planmaxx-preview-find");
+    }
+    return true;
+  }
+
+  function updateFind(message, reveal = true) {
+    findRequest = message;
+    findOpen = Boolean(message.open);
+    const query = findOpen && typeof message.query === "string" ? message.query : "";
+    findRange = null;
+    if (query.trim()) {
+      if (!findLines || query !== findQuery) {
+        findLines ||= indexFindLines();
+        findQuery = query;
+        findMatches = findReadingMatches(findLines, query);
+      }
+      const position = Number.isSafeInteger(message.position) ? message.position : 0;
+      const match = findMatches[Math.max(0, Math.min(position, findMatches.length - 1))];
+      if (match) findRange = rangeForFindMatch(match);
+      if (findRange && reveal) revealFindRange(findRange);
+    } else {
+      findLines = null;
+      findQuery = "";
+      findMatches = [];
+    }
+    paintFindRange();
+    scheduleOverlays();
+    post("planmaxx:preview-find-result", { request: message.request, count: findMatches.length });
+  }
 
   function sourcePosition(offset) {
     const starts = config.lineStarts || [0];
@@ -125,6 +262,7 @@ export const htmlPreviewBridgeScript = String.raw`
     style.textContent =
       ":host{all:initial}.root{position:fixed;inset:0;pointer-events:none}" +
       ".mark{position:fixed;box-sizing:border-box;border-radius:3px;background:rgba(65,105,225,.13);box-shadow:inset 0 -2px rgba(65,105,225,.72)}" +
+      ".find-hit{position:fixed;box-sizing:border-box;border-radius:2px;background:rgba(250,204,21,.48);box-shadow:inset 0 -2px #b45309}" +
       ".mark.is-active{background:rgba(65,105,225,.25);box-shadow:inset 0 -3px #4169e1,0 0 0 1px rgba(65,105,225,.24)}" +
       ".mark.is-draft{background:rgba(217,119,6,.2);box-shadow:inset 0 -3px #d97706}" +
       ".mark.is-ping{animation:planmaxx-target-ping 720ms cubic-bezier(.2,.8,.2,1) both}" +
@@ -273,6 +411,9 @@ export const htmlPreviewBridgeScript = String.raw`
         "mark" + (annotation.active ? " is-active" : "") + (annotation.draft ? " is-draft" : "") +
         (annotation.id === pingedAnnotationId ? " is-ping" : "");
       for (const rect of rectsForSourceSpan(annotation)) appendRect(className, rect);
+    }
+    if (findRange && !findStyle) {
+      for (const rect of findRange.getClientRects()) appendRect("find-hit", rect);
     }
     if (hoverTarget) appendHoverTarget(hoverTarget);
   }
@@ -667,6 +808,18 @@ export const htmlPreviewBridgeScript = String.raw`
     true,
   );
 
+  document.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.isComposing) return;
+    const target = event.target;
+    if (editableTarget(target) || target instanceof Element && target.closest("input, textarea, select, [role='textbox']")) return;
+    const open = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k";
+    const close = findOpen && event.key === "Escape";
+    const step = findOpen && event.key === "F3" && !event.ctrlKey && !event.metaKey && !event.altKey;
+    if (!open && !close && !step) return;
+    event.preventDefault();
+    post("planmaxx:preview-find-key", { action: open ? "open" : close ? "close" : event.shiftKey ? "previous" : "next" });
+  }, true);
+
   window.addEventListener("blur", () => setHoverTarget(null));
 
   function scrollToSourcePosition(message, attempt = 0) {
@@ -705,6 +858,9 @@ export const htmlPreviewBridgeScript = String.raw`
     if (message.type === "planmaxx:preview-scroll-by") {
       window.scrollBy({ top: Number(message.top) || 0, left: Number(message.left) || 0, behavior: "auto" });
     }
+    if (message.type === "planmaxx:preview-find") {
+      updateFind(message);
+    }
     if (message.type === "planmaxx:preview-ping" && message.id) {
       pingAnnotation(message.id);
     }
@@ -714,13 +870,17 @@ export const htmlPreviewBridgeScript = String.raw`
     scheduleOverlays();
     schedulePosition();
     scheduleLayout();
-  }, { passive: true });
+  }, { passive: true, capture: true });
   window.addEventListener("resize", () => {
+    findLines = null;
+    if (findOpen && findRequest) updateFind(findRequest, false);
     scheduleOverlays();
     schedulePosition();
     scheduleLayout();
   }, { passive: true });
   document.addEventListener("toggle", () => {
+    findLines = null;
+    if (findOpen && findRequest) updateFind(findRequest, false);
     scheduleOverlays();
     schedulePosition();
     scheduleLayout();

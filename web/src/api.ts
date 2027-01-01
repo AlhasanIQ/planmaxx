@@ -104,6 +104,11 @@ export const api = {
     request<ChangeView>(
       `/api/revisions/${encodeURIComponent(from)}/diff/${encodeURIComponent(to)}`,
     ),
+  editPlan: (revisionId: string, plan: string) =>
+    request<Revision>("/api/revisions/edit", {
+      method: "POST",
+      body: JSON.stringify({ revisionId, plan }),
+    }),
   restoreRevision: (revisionId: string) =>
     request<Revision>(`/api/revisions/${encodeURIComponent(revisionId)}/restore`, {
       method: "POST",

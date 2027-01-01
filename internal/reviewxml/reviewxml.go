@@ -28,6 +28,8 @@ type IterationInput struct {
 	Selection        *session.ContextSelection
 	ExplicitThreadID string
 	Format           planformat.Format
+	ReviewFeedback   *session.Digest
+	Refinement       string
 }
 
 type SideQuestionInput struct {
@@ -42,7 +44,7 @@ type SideQuestionInput struct {
 // review threads that are actually included in a handoff.
 func Handoff(s session.Session) string {
 	selection := session.SelectContext(s, session.ContextOptions{})
-	return render("planmaxx_review", s.PlanPath, planformat.Normalize(s.PlanFormat, s.PlanPath), s.Plan, renderThreads(selection), selection.IncludedAnswers, "", session.Anchor{}, 0, 0, "")
+	return render("planmaxx_review", s.PlanPath, planformat.Normalize(s.PlanFormat, s.PlanPath), s.Plan, renderThreads(selection), selection.IncludedAnswers, "", session.Anchor{}, "", nil, "")
 }
 
 // Iteration returns XML that identifies the exact current replacement target
@@ -63,9 +65,9 @@ func Iteration(input IterationInput) string {
 		selection.IncludedAnswers,
 		input.RevisionID,
 		input.Target,
-		0,
-		0,
 		input.Instruction,
+		input.ReviewFeedback,
+		input.Refinement,
 	)
 }
 
@@ -91,7 +93,9 @@ func renderThreads(selection session.ContextSelection) []session.Thread {
 // same escaping and data-boundary guarantees as the review/iteration views.
 func SideQuestion(input SideQuestionInput) string {
 	var out bytes.Buffer
-	out.WriteString(`<planmaxx_side_question version="1">` + "\n  <target")
+	out.WriteString(`<planmaxx_side_question version="1">` + "\n  <question>")
+	out.WriteString(Text(input.Question))
+	out.WriteString("</question>\n  <target")
 	if input.FilePath != "" {
 		out.WriteString(` file="`)
 		escape(&out, input.FilePath)
@@ -100,16 +104,14 @@ func SideQuestion(input SideQuestionInput) string {
 	out.WriteString(` reference="`)
 	escape(&out, input.Reference)
 	out.WriteString(`">` + "\n    <selected_text>")
-	escape(&out, input.SelectedText)
-	out.WriteString("</selected_text>\n  </target>\n  <question>")
-	escape(&out, input.Question)
-	out.WriteString("</question>\n  <plan_excerpt>")
-	escape(&out, input.PlanExcerpt)
+	out.WriteString(Text(input.SelectedText))
+	out.WriteString("</selected_text>\n  </target>\n  <plan_excerpt>")
+	out.WriteString(Text(input.PlanExcerpt))
 	out.WriteString("</plan_excerpt>\n</planmaxx_side_question>")
 	return out.String()
 }
 
-func render(root, filePath string, format planformat.Format, plan string, threads []session.Thread, answers []session.SideAnswer, revisionID string, target session.Anchor, allowedStart, allowedEnd int, instruction string) string {
+func render(root, filePath string, format planformat.Format, plan string, threads []session.Thread, answers []session.SideAnswer, revisionID string, target session.Anchor, instruction string, feedback *session.Digest, refinement string) string {
 	var out bytes.Buffer
 	out.WriteString("<")
 	out.WriteString(root)
@@ -129,13 +131,29 @@ func render(root, filePath string, format planformat.Format, plan string, thread
 	out.WriteString(">\n")
 
 	if root == "planmaxx_iteration" {
-		fmt.Fprintf(&out, "  <target id=\"selection\" source=\"%s\">\n", reference(target))
-		out.WriteString("    <selected_text>")
-		escape(&out, selectionForThread(plan, target, ""))
-		out.WriteString("</selected_text>\n  </target>\n")
-		out.WriteString("  <reviewer_instruction>")
-		escape(&out, instruction)
-		out.WriteString("</reviewer_instruction>\n")
+		fmt.Fprintf(&out, "  <target id=\"selection\" source=\"%s\">", reference(target))
+		selected := selectionForThread(plan, target, "")
+		if selected != "" && selected != strings.TrimSuffix(plan, "\n") && selected != plan {
+			writeElement(&out, "", "selected_text", selected)
+		}
+		out.WriteString("</target>\n")
+		if instruction != "" {
+			writeElement(&out, "  ", "reviewer_instruction", instruction)
+		}
+		if feedback != nil {
+			out.WriteString("  <review_feedback>\n")
+			writeElement(&out, "    ", "summary", feedback.Summary)
+			for _, decision := range feedback.ReviewerDecisions {
+				writeElement(&out, "    ", "reviewer_decision", decision)
+			}
+			for _, answer := range feedback.PromotedSideAnswers {
+				writeElement(&out, "    ", "promoted_side_answer", answer)
+			}
+			out.WriteString("  </review_feedback>\n")
+		}
+		if refinement != "" {
+			writeElement(&out, "  ", "refinement", refinement)
+		}
 	}
 
 	out.WriteString("  <annotated_plan")
@@ -144,30 +162,29 @@ func render(root, filePath string, format planformat.Format, plan string, thread
 		escape(&out, filePath)
 		out.WriteString(`"`)
 	}
-	out.WriteString(">\n")
+	out.WriteString(">")
 	var selectionTarget *session.Anchor
 	if root == "planmaxx_iteration" {
 		selectionTarget = &target
 	}
 	writeAnnotatedPlan(&out, plan, threads, selectionTarget)
-	out.WriteString("\n  </annotated_plan>\n")
+	out.WriteString("</annotated_plan>\n")
 
 	out.WriteString("  <review_threads>\n")
 	for _, thread := range threads {
 		fmt.Fprintf(&out, "    <thread id=\"%s\" target=\"%s\">\n", escaped(thread.ID), reference(thread.Anchor))
-		out.WriteString("      <selected_text>")
-		escape(&out, selectionForThread(plan, thread.Anchor, thread.SelectedText))
-		out.WriteString("</selected_text>\n")
+		selected := selectionForThread(plan, thread.Anchor, thread.SelectedText)
+		if selected != "" && selected != strings.TrimSuffix(plan, "\n") && selected != plan {
+			writeElement(&out, "      ", "selected_text", selected)
+		}
 		for _, message := range messagesForThread(thread) {
-			out.WriteString("      <message>")
-			escape(&out, message.Body)
-			out.WriteString("</message>\n")
+			fmt.Fprintf(&out, "      <message author=\"%s\">%s</message>\n", Attribute(message.Author), Text(message.Body))
 		}
 		for _, answer := range promotedAnswersForThread(answers, thread.ID) {
 			out.WriteString("      <promoted_side_answer>\n        <question>")
-			escape(&out, answer.Question)
+			out.WriteString(Text(answer.Question))
 			out.WriteString("</question>\n        <answer>")
-			escape(&out, answer.Answer)
+			out.WriteString(Text(answer.Answer))
 			out.WriteString("</answer>\n      </promoted_side_answer>\n")
 		}
 		out.WriteString("    </thread>\n")
@@ -218,7 +235,7 @@ func writeAnnotatedPlan(out *bytes.Buffer, plan string, threads []session.Thread
 		}
 	}
 	if len(spans) == 0 {
-		escape(out, plan)
+		out.WriteString(Text(plan))
 		return
 	}
 
@@ -233,7 +250,7 @@ func writeAnnotatedPlan(out *bytes.Buffer, plan string, threads []session.Thread
 		start, end := boundaries[i], boundaries[i+1]
 		threadIDs, targetIDs := coveringReferences(spans, start, end)
 		if len(threadIDs) == 0 && len(targetIDs) == 0 {
-			escape(out, plan[start:end])
+			out.WriteString(Text(plan[start:end]))
 			continue
 		}
 		out.WriteString("<review_target")
@@ -248,7 +265,7 @@ func writeAnnotatedPlan(out *bytes.Buffer, plan string, threads []session.Thread
 			out.WriteString(`"`)
 		}
 		out.WriteString(">")
-		escape(out, plan[start:end])
+		out.WriteString(Text(plan[start:end]))
 		out.WriteString("</review_target>")
 	}
 }
@@ -373,4 +390,20 @@ func escaped(value string) string {
 	var out bytes.Buffer
 	escape(&out, value)
 	return out.String()
+}
+
+var readableText = strings.NewReplacer("&#xA;", "\n", "&#x9;", "\t", "&#34;", "\"", "&#39;", "'")
+
+// Text escapes element content and preserves readable source layout.
+// Carriage returns remain encoded to survive XML newline normalization.
+func Text(value string) string {
+	return readableText.Replace(escaped(value))
+}
+
+func Attribute(value string) string {
+	return escaped(value)
+}
+
+func writeElement(out *bytes.Buffer, indent, name, value string) {
+	fmt.Fprintf(out, "%s<%s>%s</%s>\n", indent, name, Text(value), name)
 }

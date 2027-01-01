@@ -16,18 +16,18 @@ func TestBuildPromptDistinguishesReviewerAndPlan(t *testing.T) {
 	s.PromoteSideAnswer(promoted.ID)
 
 	prompt := BuildPrompt(*s)
-	for _, want := range []string{
-		"Feedback for iteration or approval",
-		"Agent-generated plan",
+	for _, once := range []string{
+		"<planmaxx_digest_request",
+		"<annotated_plan ",
 		"Use Cobra for CLI.",
-		"# Plan",
-		"Question:\nWhy Cobra?",
-		"Cobra gives clean subcommands.",
-		"/repo/plan.md:1:3-1:7",
-		"Selected text:\nPlan",
+		"<question>Why Cobra?</question>",
+		"<answer>Cobra gives clean subcommands.</answer>",
+		`file="/repo/plan.md"`,
+		`target="1:3-1:7"`,
+		"<selected_text>Plan</selected_text>",
 	} {
-		if !strings.Contains(prompt, want) {
-			t.Fatalf("expected prompt to contain %q\n%s", want, prompt)
+		if strings.Count(prompt, once) != 1 {
+			t.Fatalf("expected exactly one %q in prompt\n%s", once, prompt)
 		}
 	}
 	if strings.Contains(prompt, unpromoted.Answer) {

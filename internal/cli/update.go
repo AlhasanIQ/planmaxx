@@ -94,18 +94,10 @@ func beginAutomaticUpdateCheck(parent context.Context) <-chan string {
 
 func agentUpdateNotice(status updater.Status) string {
 	return fmt.Sprintf(
-		"PlanMaxx update available:\nA PlanMaxx update is available (%s -> %s). Run `planmaxx update` to install it.",
+		"PlanMaxx update available (%s -> %s). Run planmaxx update to install it.",
 		status.CurrentVersion,
 		status.LatestVersion,
 	)
-}
-
-func appendUpdateNotice(output string, notice <-chan string) string {
-	message := <-notice
-	if message == "" {
-		return output
-	}
-	return strings.TrimRight(output, "\n") + "\n\n" + message + "\n"
 }
 
 func updateChecksDisabled() bool {

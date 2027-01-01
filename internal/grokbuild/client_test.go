@@ -127,8 +127,8 @@ func TestClientAskUsesConfiguredSessionAndDisposableFork(t *testing.T) {
 		t.Fatalf("prompt file mode = %o, want 600", promptMode)
 	}
 	for _, want := range []string{
-		"provided read-only tools",
-		"Do not edit files",
+		"read-only file inspection",
+		"Leave files unchanged",
 		"What should move first?",
 		"/repo/plan.md",
 		"/repo/plan.md:10:1-10:4",
@@ -175,7 +175,7 @@ func TestClientAskPromptUsesRawPrompt(t *testing.T) {
 	}
 	if answer != "<proposal />" ||
 		!strings.Contains(prompt, "Rewrite the selected section.") ||
-		!strings.Contains(prompt, "provided read-only tools") {
+		!strings.Contains(prompt, "read-only file inspection") {
 		t.Fatalf("answer=%q prompt=%q", answer, prompt)
 	}
 }
@@ -937,16 +937,21 @@ func TestValidateIsolatedInspectionRejectsExecutableConfiguration(t *testing.T) 
 	}
 }
 
-func TestIsolatedPromptRewritesOriginalAbsolutePaths(t *testing.T) {
+func TestIsolatedPromptMapsFileAccessWithoutRewritingPlanText(t *testing.T) {
 	isolation := &Isolation{
 		WorkspaceRoot:    "/tmp/isolated/workspace",
 		WorkingDirectory: "/tmp/isolated/workspace/services/api",
 		SourceRoot:       "/repo",
 	}
-	prompt := isolatedPrompt(isolation, "Read /repo/services/api/service.go.")
-	if strings.Contains(prompt, "/repo/services") ||
-		!strings.Contains(prompt, "/tmp/isolated/workspace/services/api/service.go") {
-		t.Fatalf("original workspace path was not rewritten:\n%s", prompt)
+	document := `<planmaxx_question_request version="1"><task>Inspect the plan.</task><plan_excerpt>Read /repo/services/api/service.go.</plan_excerpt></planmaxx_question_request>`
+	prompt := isolatedPrompt(isolation, document)
+	for _, want := range []string{
+		`<workspace_constraints project_source="/repo" workspace="/tmp/isolated/workspace" working_directory="/tmp/isolated/workspace/services/api">`,
+		"<plan_excerpt>Read /repo/services/api/service.go.</plan_excerpt>",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("expected %q in isolated request:\n%s", want, prompt)
+		}
 	}
 }
 

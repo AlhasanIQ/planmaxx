@@ -1285,15 +1285,7 @@ func validateIsolatedInspection(output []byte, grokHome string) error {
 }
 
 func isolatedPrompt(isolation *Isolation, prompt string) string {
-	if isolation.SourceRoot != "" && isolation.WorkspaceRoot != "" {
-		prompt = strings.ReplaceAll(prompt, isolation.SourceRoot, isolation.WorkspaceRoot)
-	}
-	return fmt.Sprintf(
-		"Answer from the resumed conversation and the request below. The parent project was copied into %s, and this fork's working directory is %s. You may inspect files only with absolute paths under that copied workspace through the provided read-only tools. Do not edit files, run shell commands, spawn subagents, access memory, or search the web.\n\n%s",
-		isolation.WorkspaceRoot,
-		isolation.WorkingDirectory,
-		prompt,
-	)
+	return prompts.IsolatedWorkspace(prompt, isolation.SourceRoot, isolation.WorkspaceRoot, isolation.WorkingDirectory)
 }
 
 func isolatedEnvironment(base []string, isolation *Isolation) []string {

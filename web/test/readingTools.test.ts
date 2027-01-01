@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { htmlPreviewBridgeScript } from "../src/lib/htmlPreviewBridge";
 import { findReadingMatches, matchOffsets, readingStats, stepReadingMatch } from "../src/components/ReadingTools";
 
 describe("reading tools", () => {
@@ -31,4 +32,65 @@ describe("reading tools", () => {
     expect(stepReadingMatch(8, -1, 3)).toBe(1);
     expect(stepReadingMatch(0, 1, 0)).toBe(0);
   });
+});
+
+test("ships a self-contained HTML preview find bridge", () => {
+  const listeners = new Map<string, (event: { source: unknown; data: unknown }) => void>();
+  const posted: unknown[] = [];
+  const parent = { postMessage: (data: unknown) => posted.push(data) };
+  const body = { contains: () => true };
+  const paragraph = { parentElement: body, closest: () => null };
+  const inline = { parentElement: paragraph, closest: () => null };
+  const nodes = [
+    { nodeType: 3, data: "Café ", length: 5, parentElement: paragraph, parentNode: paragraph },
+    { nodeType: 3, data: "review", length: 6, parentElement: inline, parentNode: inline },
+  ];
+  const bounds: unknown[] = [];
+  const rect = { left: 30, top: 40, right: 60, bottom: 55 };
+  const document = {
+    body,
+    addEventListener: () => {},
+    createTreeWalker: () => {
+      let index = 0;
+      return {
+        nextNode: () => index < nodes.length
+          ? { data: `planmaxx-text:${index}:0:1:1`, nextSibling: nodes[index++] }
+          : null,
+      };
+    },
+    createRange: () => ({
+      selectNodeContents: () => {},
+      startContainer: nodes[0],
+      setStart(node: typeof nodes[number], offset: number) {
+        this.startContainer = node;
+        bounds[0] = [node, offset];
+      },
+      setEnd: (...args: unknown[]) => { bounds[1] = args; },
+      getClientRects: () => [rect],
+      getBoundingClientRect: () => rect,
+    }),
+  };
+  const window = {
+    innerHeight: 300,
+    innerWidth: 300,
+    addEventListener: (event: string, callback: (event: { source: unknown; data: unknown }) => void) => listeners.set(event, callback),
+  };
+  const startBridge = new Function(
+    "window", "parent", "document", "Node", "NodeFilter", "requestAnimationFrame", "getComputedStyle", htmlPreviewBridgeScript,
+  );
+  startBridge(window, parent, document, { TEXT_NODE: 3 }, { SHOW_COMMENT: 128 }, () => 1, (element: unknown) => ({
+    display: element === inline ? "inline" : "block",
+    visibility: "visible",
+    opacity: "1",
+  }));
+  expect(posted).toEqual([{ type: "planmaxx:preview-ready" }]);
+
+  const data = { type: "planmaxx:preview-find", open: true, query: "CAFE\u0301 review", position: 0, request: 5 };
+  listeners.get("message")?.({ source: {}, data });
+  expect(posted).toHaveLength(1);
+  listeners.get("message")?.({ source: parent, data });
+  expect(posted[1]).toEqual({ type: "planmaxx:preview-find-result", request: 5, count: 1 });
+  expect(bounds).toEqual([[nodes[0], 0], [nodes[1], 6]]);
+  listeners.get("message")?.({ source: parent, data: { ...data, open: false, request: 6 } });
+  expect(posted[2]).toEqual({ type: "planmaxx:preview-find-result", request: 6, count: 0 });
 });

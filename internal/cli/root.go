@@ -30,6 +30,7 @@ func NewRootCommand(stdout io.Writer, stderr io.Writer) *cobra.Command {
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
 	cmd.AddCommand(newReviewCommand(stdout, stderr))
+	cmd.AddCommand(newInitCommand())
 	cmd.AddCommand(newSkillCommand(stdout, stderr))
 	cmd.AddCommand(newClaudeSessionHookCommand())
 	cmd.AddCommand(newUpdateCommand(stdout))

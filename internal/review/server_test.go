@@ -2347,7 +2347,7 @@ func TestFinalReviewIterationPersistsLifecycleAcrossRefinementAndApply(t *testin
 	if len(proposal.IncludedThreadIDs) != 1 || proposal.IncludedThreadIDs[0] != decision.ID || len(proposal.ConsumedSideAnswerIDs) != 1 || proposal.ConsumedSideAnswerIDs[0] != answer.ID {
 		t.Fatalf("expected consumed review artifacts, got threads=%+v answers=%+v", proposal.IncludedThreadIDs, proposal.ConsumedSideAnswerIDs)
 	}
-	if !strings.Contains(firstClient.prompt, "Not approved; iterate.") || !strings.Contains(firstClient.prompt, "Update two") {
+	if !strings.Contains(firstClient.prompt, "Not approved; iterate.") || strings.Count(firstClient.prompt, "Update two") != 1 {
 		t.Fatalf("expected edited final digest in prompt\n%s", firstClient.prompt)
 	}
 	if blocked := serveFinalize(server, `{"summary":"must not finalize"}`); blocked.Code != http.StatusConflict {
@@ -2493,7 +2493,7 @@ func TestProposeSectionRouteRefinesPendingProposalWhenAnchorMatches(t *testing.T
 	if s.PendingProposal == nil || s.PendingProposal.ProposedPlan != "# Plan\n\n- Refined\n- Keep" {
 		t.Fatalf("expected refined proposal based on pending plan, got %+v", s.PendingProposal)
 	}
-	if !strings.Contains(client.prompt, "<selected_text>- New&#xA;- Extra</selected_text>") {
+	if !strings.Contains(client.prompt, "<selected_text>- New\n- Extra</selected_text>") {
 		t.Fatalf("expected prompt to use pending proposal section, got %q", client.prompt)
 	}
 }

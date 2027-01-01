@@ -333,12 +333,7 @@ then rerun the same command to resume from the saved bundle.`,
 				}
 			}
 
-			output, err := handoff.Format(result.Session)
-			if err != nil {
-				return err
-			}
-			output = appendUpdateNotice(output, updateNotice)
-			_, err = fmt.Fprint(stdout, output)
+			_, err = fmt.Fprint(stdout, handoff.Format(result.Session, <-updateNotice))
 			return err
 		},
 	}

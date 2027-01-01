@@ -369,8 +369,8 @@ func TestGrokBuildSkillInvocationUsesExactActiveSessionFork(t *testing.T) {
 		`"isolated_home": true`,
 		`"isolated_grok_home": true`,
 		`"isolated_claude_config": true`,
-		"provided read-only tools",
-		"Do not edit files",
+		"read-only file inspection",
+		"Leave files unchanged",
 		"Why this order?",
 		`"command": "delete"`,
 	} {

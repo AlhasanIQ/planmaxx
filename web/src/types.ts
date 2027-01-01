@@ -68,7 +68,7 @@ export interface Revision {
   id: string;
   commitId?: string;
   parentId?: string;
-  source: "initial" | "turn" | "immediate" | "iteration" | "external";
+  source: "initial" | "turn" | "immediate" | "iteration" | "external" | "manual";
   createdAt: string;
   plan: string;
   anchor?: Anchor;

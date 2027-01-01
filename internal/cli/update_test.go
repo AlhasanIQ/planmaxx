@@ -113,7 +113,7 @@ func TestAutomaticUpdateCheckReturnsAgentNotice(t *testing.T) {
 	})
 
 	notice := <-beginAutomaticUpdateCheck(context.Background())
-	if !strings.Contains(notice, "0.2.0 -> 0.3.0") || !strings.Contains(notice, "`planmaxx update`") {
+	if !strings.Contains(notice, "0.2.0 -> 0.3.0") || !strings.Contains(notice, "planmaxx update") {
 		t.Fatalf("unexpected automatic update notice %q", notice)
 	}
 }

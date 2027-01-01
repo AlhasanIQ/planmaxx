@@ -41,6 +41,7 @@ const (
 	RevisionSourceImmediate = "immediate"
 	RevisionSourceIteration = "iteration"
 	RevisionSourceExternal  = "external"
+	RevisionSourceManual    = "manual"
 
 	ProposalKindReview = "review"
 )

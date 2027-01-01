@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { renderPlanLines } from "../src/lib/markdown";
+import { renderMarkdownArticle, renderPlanLines } from "../src/lib/markdown";
 import { highlightCodeBlocks } from "../src/lib/codeHighlight";
 
 test("keeps exact table row and escaped cell offsets across consecutive blocks", () => {
@@ -59,4 +59,63 @@ test("retains exact code text after highlighting", async () => {
   const tokens = await highlightCodeBlocks(plan, "light");
   expect(tokens.get(2)?.map(({ content }) => content).join("")).toBe(code);
   expect(tokens.has(4)).toBe(false);
+});
+
+test("renders native article blocks with GFM formatting for the editor preview", () => {
+  const html = renderMarkdownArticle([
+    "Design notes",
+    "============",
+    "",
+    "> **Review** the [draft](https://example.com).",
+    "",
+    "- [x] Ready",
+    "  - Nested",
+    "",
+    "Reference: [the proposal][proposal]",
+    "",
+    "[proposal]: /proposal",
+    "",
+    "| Rule | Votes |",
+    "| --- | ---: |",
+    "| **Ship** | 3 |",
+  ].join("\n"));
+
+  expect(html).toContain("<h1>Design notes</h1>");
+  expect(html).toContain("<blockquote>\n<p><strong>Review</strong>");
+  expect(html).toContain('target="_blank" rel="noopener noreferrer"');
+  expect(html).toContain('<li><input checked="" disabled="" type="checkbox"> Ready<ul>');
+  expect(html).toContain('<a href="/proposal">the proposal</a>');
+  expect(html).toContain('role="region" aria-label="Table" tabindex="0"><table>');
+  expect(html).toContain("<thead>");
+  expect(html).toContain('<th align="right">Votes</th>');
+  expect(html).toContain("<td><strong>Ship</strong></td>");
+});
+
+test("keeps editor preview resources inert while retaining link labels and escaped code", () => {
+  const html = renderMarkdownArticle([
+    '<iframe src="https://example.com/embed"></iframe>',
+    "",
+    "![Remote image](https://example.com/photo.jpg)",
+    "",
+    '[unsafe](java&Tab;script&colon;alert(1))',
+    "",
+    "```html",
+    "<img src=x onerror=alert(1)>",
+    "```",
+  ].join("\n"));
+
+  expect(html).toContain("&lt;iframe");
+  expect(html).toContain("<p>Remote image</p>");
+  expect(html).toContain("<p>unsafe</p>");
+  expect(html).toContain('<pre><code class="language-html">&lt;img');
+  expect(html).not.toMatch(/<(?:iframe|img|script)| href=| src="/i);
+});
+
+test("renders article heading and quote hierarchy without shifting source rows", () => {
+  const lines = renderPlanLines("   ## Intro **now** ##\nFoundation\n==========\n> A quote\n\n***");
+  expect(lines.map((line) => line.kind)).toEqual(["heading", "heading", "blank", "quote", "blank", "hr"]);
+  expect(lines[0].html).toBe("<h2>Intro <strong>now</strong></h2>");
+  expect(lines[1].html).toBe("<h1>Foundation</h1>");
+  expect(lines[3].html).toBe("<blockquote>A quote</blockquote>");
+  expect(lines[5].html).toContain("<hr");
 });

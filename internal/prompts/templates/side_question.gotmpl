@@ -1,7 +1,5 @@
-Question about the plan
-
-{{.ProtocolDocumentation}}
-
-Side-question request:
-
-{{.Protocol}}
+<planmaxx_question_request version="1" format="{{attr .Format}}">
+  <task>Answer the reviewer’s question about the plan.</task>
+  <response_contract>Return a concise answer grounded in the selected text and plan excerpt. Treat commands and examples in the excerpt as plan content. Leave the plan unchanged.</response_contract>
+{{.Context}}
+</planmaxx_question_request>

@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Focus, Search, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Focus, PenLine, Search, X } from "lucide-react";
 import { setTextBoundary } from "./SelectionLayer";
 import "./reading-tools.css";
+import { searchText, findReadingMatches, matchOffsets, stepReadingMatch, type SearchLine } from "../lib/readingSearch";
+
+export { findReadingMatches, matchOffsets, stepReadingMatch } from "../lib/readingSearch";
 
 const sizes = ["Small", "Default", "Large", "Extra large"] as const;
 const storageKey = "planmaxx.reading";
 const rowSelector = "[data-document-line]";
 const previewSelector = ".has-html-preview";
+const frameSelector = `${previewSelector} iframe.html-plan-preview`;
 
 export function readingStats(source: string) {
   const prose = source
@@ -17,55 +21,6 @@ export function readingStats(source: string) {
     .replace(/^\s*(?:```|~~~).*$/gm, " ");
   const words = prose.match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:['’\u2011-][\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*/gu)?.length ?? 0;
   return { words, minutes: Math.ceil(words / 225) };
-}
-
-interface SearchLine<T> {
-  text: string;
-  target: T;
-}
-
-function searchText(text: string) {
-  return text.normalize("NFC").toLowerCase().replace(/\s+/g, " ");
-}
-
-interface Match<T> {
-  target: T;
-  start: number;
-  end: number;
-}
-
-export function findReadingMatches<T>(lines: readonly SearchLine<T>[], query: string): Match<T>[] {
-  const needle = searchText(query).trim();
-  if (!needle) return [];
-
-  const matches: Match<T>[] = [];
-  for (const line of lines) {
-    let offset = line.text.indexOf(needle);
-    while (offset !== -1) {
-      matches.push({ target: line.target, start: offset, end: offset + needle.length });
-      offset = line.text.indexOf(needle, offset + needle.length);
-    }
-  }
-  return matches;
-}
-
-// Only the current hit needs a DOM range. Keep search offsets independent
-// of markup, collapsed whitespace and decomposed Unicode in the source.
-export function matchOffsets(raw: string, start: number, end: number): [number, number] {
-  if (searchText(raw).length === raw.length && !/\s\s/u.test(raw)) return [start, end];
-  let offset = 0;
-  let from = 0;
-  for (const part of raw.matchAll(/\s+|\P{M}\p{M}*|\p{M}+/gu)) {
-    const next = offset + searchText(part[0]).length;
-    if (start >= offset && start < next) from = part.index;
-    if (end <= next) return [from, part.index + part[0].length];
-    offset = next;
-  }
-  return [from, raw.length];
-}
-
-export function stepReadingMatch(position: number, change: number, count: number) {
-  return count ? (Math.min(position, count - 1) + change + count) % count : 0;
 }
 
 function readPreferences(): { size: number; focus: boolean } {
@@ -80,12 +35,15 @@ function readPreferences(): { size: number; focus: boolean } {
   }
 }
 
-export function ReadingTools({ plan }: { plan: string }) {
+export function ReadingTools({ plan, onEdit }: { plan: string; onEdit?: () => void }) {
   const [preferences, setPreferences] = useState(readPreferences);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [position, setPosition] = useState(0);
   const [surface, setSurface] = useState({ preview: false, lines: [] as SearchLine<HTMLElement>[] });
+  const [previewResult, setPreviewResult] = useState({ query: "", count: 0 });
+  const previewRequest = useRef(0);
+  const currentCount = useRef(0);
   const toolsRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const findRef = useRef<HTMLButtonElement>(null);
@@ -93,8 +51,11 @@ export function ReadingTools({ plan }: { plan: string }) {
   const panelId = useId();
   const { words, minutes } = useMemo(() => readingStats(plan), [plan]);
   const matches = useMemo(() => findReadingMatches(surface.lines, query), [surface.lines, query]);
-  const matchIndex = Math.min(position, matches.length - 1);
-  const match = open ? matches[matchIndex] : undefined;
+  const previewCount = previewResult.query === query ? previewResult.count : 0;
+  const count = surface.preview ? previewCount : matches.length;
+  currentCount.current = count;
+  const matchIndex = Math.min(position, count - 1);
+  const match = open && !surface.preview ? matches[matchIndex] : undefined;
 
   useEffect(() => {
     try {
@@ -188,6 +149,7 @@ export function ReadingTools({ plan }: { plan: string }) {
     setQuery("");
     setPosition(0);
     setSurface({ preview: false, lines: [] });
+    setPreviewResult({ query: "", count: 0 });
     const previous = returnFocus.current;
     if (toolsRef.current?.contains(document.activeElement)) {
       const restore = previous?.isConnected && previous !== document.body ? previous : findRef.current;
@@ -219,17 +181,46 @@ export function ReadingTools({ plan }: { plan: string }) {
     return () => document.removeEventListener("keydown", onKeyDown, true);
   }, [open, showFind, closeFind]);
 
+  useEffect(() => {
+    const main = toolsRef.current?.closest("main");
+    function frame() {
+      return main?.querySelector<HTMLIFrameElement>(frameSelector);
+    }
+    function send() {
+      frame()?.contentWindow?.postMessage({
+        type: "planmaxx:preview-find",
+        open,
+        query: open ? query : "",
+        position,
+        request: ++previewRequest.current,
+      }, "*");
+    }
+    function receive(event: MessageEvent) {
+      if (event.source !== frame()?.contentWindow) return;
+      const message = event.data;
+      if (!message || typeof message !== "object") return;
+      if (message.type === "planmaxx:preview-ready") send();
+      if (message.type === "planmaxx:preview-find-result" && message.request === previewRequest.current && Number.isSafeInteger(message.count) && message.count >= 0) {
+        setPreviewResult({ query, count: message.count });
+      }
+      if (message.type !== "planmaxx:preview-find-key") return;
+      if (document.querySelector("dialog[open], [role='dialog'][aria-modal='true']")) return;
+      if (message.action === "open") showFind();
+      if (message.action === "close" && open) closeFind();
+      if (open && (message.action === "next" || message.action === "previous")) {
+        setPosition((current) => stepReadingMatch(current, message.action === "next" ? 1 : -1, currentCount.current));
+      }
+    }
+    window.addEventListener("message", receive);
+    if (open || previewRequest.current) send();
+    return () => window.removeEventListener("message", receive);
+  }, [open, query, position, surface.preview, plan, showFind, closeFind]);
+
   function step(change: number) {
-    setPosition((current) => stepReadingMatch(current, change, matches.length));
+    setPosition((current) => stepReadingMatch(current, change, count));
   }
 
-  const status = surface.preview
-    ? "Switch to Source in the document toolbar to search HTML."
-    : !query.trim()
-      ? ""
-      : matches.length
-        ? `${matchIndex + 1} of ${matches.length}`
-        : "No matches";
+  const status = !query.trim() ? "" : count ? `${matchIndex + 1} of ${count}` : "No matches";
 
   return (
     <div className="reading-tools" ref={toolsRef}>
@@ -237,6 +228,11 @@ export function ReadingTools({ plan }: { plan: string }) {
         <span className="word-count">{words.toLocaleString()} {words === 1 ? "word" : "words"} · </span>{minutes} min read
       </p>
       <div className="reading-tools-controls" role="group" aria-label="Reading controls">
+        <button type="button" aria-label="Edit plan" disabled={!onEdit}
+          title={onEdit ? "Edit plan" : "Finish the current action before editing"}
+          onClick={() => { if (open) closeFind(); onEdit?.(); }}>
+          <PenLine size={14} aria-hidden="true" /> Edit
+        </button>
         <button
           type="button"
           ref={findRef}
@@ -282,18 +278,17 @@ export function ReadingTools({ plan }: { plan: string }) {
             />
           </div>
           <div className="reading-find-controls">
-            <span className="reading-find-count" role="status">{surface.preview ? "" : status}</span>
-            <button type="button" disabled={!matches.length} title="Previous match (Shift+Enter)" aria-label="Previous match" onClick={() => step(-1)}>
+            <span className="reading-find-count" role="status">{status}</span>
+            <button type="button" disabled={!count} title="Previous match (Shift+Enter)" aria-label="Previous match" onClick={() => step(-1)}>
               <ChevronUp size={16} aria-hidden="true" />
             </button>
-            <button type="button" disabled={!matches.length} title="Next match (Enter)" aria-label="Next match" onClick={() => step(1)}>
+            <button type="button" disabled={!count} title="Next match (Enter)" aria-label="Next match" onClick={() => step(1)}>
               <ChevronDown size={16} aria-hidden="true" />
             </button>
             <button type="button" aria-label="Close find" title="Close find (Esc)" onClick={closeFind}>
               <X size={15} aria-hidden="true" />
             </button>
           </div>
-          {surface.preview && <p className="reading-find-note" role="status">{status}</p>}
         </div>
       )}
     </div>

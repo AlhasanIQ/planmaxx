@@ -133,7 +133,7 @@ func TestServiceBuildsThreadReplyForExplicitComment(t *testing.T) {
 	if got.ThreadID != "review-thread" || got.AgentReply != "It is inherited from the deployment defaults." || got.ProposedPlan != "" {
 		t.Fatalf("unexpected reply result %+v", got)
 	}
-	for _, want := range []string{"planmaxx_thread_reply", "do not classify by", "Return exactly one result type"} {
+	for _, want := range []string{"planmaxx_thread_reply", "Use judgment from the complete instruction and context", "Return exactly one XML document"} {
 		if !strings.Contains(client.prompt, want) {
 			t.Fatalf("expected reply contract %q in prompt\n%s", want, client.prompt)
 		}
@@ -169,7 +169,7 @@ func TestServiceAppliesHTMLSourceReplacement(t *testing.T) {
 	if got.ProposedPlan != "<h1>New</h1>\n<p>Keep</p>" {
 		t.Fatalf("unexpected HTML proposal %q", got.ProposedPlan)
 	}
-	if !strings.Contains(client.prompt, "This request includes an HTML plan") ||
+	if !strings.Contains(client.prompt, "Preserve HTML source and structure") ||
 		!strings.Contains(client.prompt, "XML-escape HTML markup") {
 		t.Fatalf("expected HTML source instructions\n%s", client.prompt)
 	}

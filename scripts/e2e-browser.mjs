@@ -2,7 +2,7 @@ import { chromium } from "../web/node_modules/playwright/index.mjs";
 
 const url = process.argv[2];
 const mode = process.argv[3] ?? "proposal";
-if (!url) throw new Error("usage: e2e-browser.mjs <review-url> [standalone|proposal|revision|states|html|markdown-workflows]");
+if (!url) throw new Error("usage: e2e-browser.mjs <review-url> [standalone|proposal|revision|states|html|markdown-workflows|edit-html|edit-markdown]");
 
 const browser = process.env.PM_TEST_DRIVER
   ? await chromium.connectOverCDP(process.env.PM_TEST_DRIVER)
@@ -44,7 +44,53 @@ async function waitForMeasurement(label, measure, predicate, timeout = 5_000) {
 
 try {
   await page.goto(url, { waitUntil: "networkidle" });
-  if (mode === "standalone") {
+  if (mode === "edit-html" || mode === "edit-markdown") {
+    const getState = () => page.evaluate(async () => (await fetch("/api/state")).json());
+    const original = await getState();
+    if (mode === "edit-html") {
+      const preview = page.frameLocator(".html-plan-preview");
+      await preview.locator("p").press("Control+k");
+      const find = page.getByRole("searchbox", { name: "Find in document" });
+      await find.fill("Hello there");
+      await page.locator(".reading-find-count").getByText("1 of 1").waitFor({ timeout: 5000 });
+      await find.press("Escape");
+    }
+    await page.getByRole("button", { name: "Edit plan", exact: true }).click();
+    const editor = page.getByRole("dialog", { name: "Edit plan" });
+    await editor.getByRole("button", { name: "Split" }).click();
+    const source = editor.locator("#edit-source");
+    let expected;
+    if (mode === "edit-html") {
+      const canvas = page.frameLocator('iframe[title="Edit rendered HTML"]');
+      await canvas.locator("em [contenteditable]").fill("everyone");
+      await canvas.locator("h1 [contenteditable]").fill("<three> & four");
+      expected = original.plan.replace("there", "everyone").replace("One &amp; two", "&lt;three&gt; &amp; four");
+    } else {
+      await editor.getByRole("button", { name: "Edit block 1" }).click();
+      await editor.getByLabel("Edit Markdown block 1").fill("# Team 🌿");
+      expected = original.plan.replace("# Team", "# Team 🌿");
+    }
+    await page.waitForFunction(value => document.getElementById("edit-source").value === value, expected);
+    await editor.getByRole("button", { name: "Close editor" }).click();
+    await editor.getByRole("button", { name: "Keep editing" }).click();
+    await source.fill(expected.replace("everyone", "everybody").replace("again", "twice"));
+    expected = await source.inputValue();
+    const word = mode === "edit-html" ? "everybody" : "Review";
+    const styled = mode === "edit-html" ? "<strong>everybody</strong>" : "**Review**";
+    await source.evaluate((el, target) => {
+      const index = el.value.indexOf(target);
+      el.focus();
+      el.setSelectionRange(index, index + target.length);
+    }, word);
+    await editor.getByRole("button", { name: "Bold", exact: true }).click();
+    expected = expected.replace(word, styled);
+    if ((await source.inputValue()) !== expected) throw new Error("Source formatting lost selection");
+    await editor.getByRole("button", { name: "Save revision" }).click();
+    await editor.waitFor({ state: "detached" });
+    const saved = await getState();
+    if (saved.plan !== expected || saved.revisions.at(-1).source !== "manual") throw new Error("Manual revision lost source");
+    if (consoleErrors.length) throw new Error(consoleErrors.join("\n"));
+  } else if (mode === "standalone") {
     await page.getByRole("banner").getByText("Manual review only", { exact: true }).waitFor();
     await page.getByText("Assistance off", { exact: true }).waitFor();
     if (!(await page.getByRole("button", { name: "Iterate", exact: true }).isDisabled())) {
@@ -519,7 +565,10 @@ try {
     await listRailCard.waitFor();
     const alignedListComment = await Promise.all([
       previewListItem.evaluate((item) => {
-        const rect = item.getBoundingClientRect();
+        // The connector points to the annotated text, inside the line box.
+        const range = document.createRange();
+        range.selectNodeContents(item);
+        const rect = range.getBoundingClientRect();
         return { top: rect.top, bottom: rect.bottom };
       }),
       listRailCard.evaluate((card) => {

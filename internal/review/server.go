@@ -45,16 +45,17 @@ type Server struct {
 	autosaveDocument   Document
 	autosaveFallback   string
 
-	sideQuestions       sidequestions.Service
-	sideQuestionTimeout time.Duration
-	sectionIterations   sectioniter.Service
-	agent               AgentInfo
-	iterationOperation  *iterationOperation
-	iterationSequence   uint64
-	revisionStore       *revisions.Store
-	revisionPlanID      string
-	bundleStore         *BundleStore
-	comparisonCache     sync.Map
+	sideQuestions         sidequestions.Service
+	sideQuestionTimeout   time.Duration
+	sectionIterations     sectioniter.Service
+	agent                 AgentInfo
+	iterationOperation    *iterationOperation
+	iterationSequence     uint64
+	synchronousIterations int
+	revisionStore         *revisions.Store
+	revisionPlanID        string
+	bundleStore           *BundleStore
+	comparisonCache       sync.Map
 }
 
 type Result struct {
@@ -91,6 +92,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/iterations/review", s.handleStartReviewIteration)
 	mux.HandleFunc("/api/iterations/section", s.handleStartSectionIteration)
 	mux.HandleFunc("/api/operations/", s.handleOperationAction)
+	mux.HandleFunc("/api/revisions/edit", s.handleRevisionEdit)
 	mux.HandleFunc("/api/revisions/propose-review", s.handleProposeReview)
 	mux.HandleFunc("/api/revisions/propose-section", s.handleProposeSection)
 	mux.HandleFunc("/api/revisions/proposals/", s.handleRevisionProposalAction)
@@ -999,6 +1001,31 @@ func (s *Server) handleRevisionAction(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, reviewmodel.WithThreadPlacements(comparison, threads))
 }
 
+func (s *Server) handleRevisionEdit(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var request struct {
+		RevisionID string `json:"revisionId"`
+		Plan       string `json:"plan"`
+	}
+	if err := decodeJSON(r.Body, &request); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid plan edit json")
+		return
+	}
+	s.mutateSession(w, func() (any, error) {
+		if s.synchronousIterations > 0 {
+			return nil, responseError{status: http.StatusConflict, message: "wait for the active iteration before editing the plan"}
+		}
+		revision, err := s.session.EditRevision(request.RevisionID, request.Plan)
+		if err != nil {
+			return nil, transitionResponseError(err)
+		}
+		return revision, nil
+	})
+}
+
 func (s *Server) handleRevisionRestore(w http.ResponseWriter, r *http.Request, revisionID string) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -1068,6 +1095,11 @@ func (s *Server) proposeSection(w http.ResponseWriter, r *http.Request, request 
 		writeProposalError(w, err)
 		return
 	}
+	defer func() {
+		s.mu.Lock()
+		s.synchronousIterations--
+		s.mu.Unlock()
+	}()
 	ctx := r.Context()
 	if s.sideQuestionTimeout > 0 {
 		var cancel context.CancelFunc
@@ -1101,11 +1133,18 @@ func (s *Server) prepareProposal(request proposeSectionRequest, lifecycle propos
 	if s.iterationRunningLocked() {
 		return preparedProposal{}, responseError{status: http.StatusConflict, message: "wait for or stop the active iteration before starting another"}
 	}
-	return s.prepareProposalLocked(request, lifecycle)
+	prepared, err := s.prepareProposalLocked(request, lifecycle)
+	if err == nil {
+		s.synchronousIterations++
+	}
+	return prepared, err
 }
 
 func (s *Server) prepareProposalLocked(request proposeSectionRequest, lifecycle proposalLifecycle) (preparedProposal, error) {
 	request.Instruction = strings.TrimSpace(request.Instruction)
+	var modelFeedback *session.Digest
+	var refinement string
+	var frozenFeedback bool
 
 	if s.finished {
 		return preparedProposal{}, responseError{status: http.StatusConflict, message: "review already completed"}
@@ -1122,6 +1161,7 @@ func (s *Server) prepareProposalLocked(request proposeSectionRequest, lifecycle 
 			authoritative.Summary = strings.TrimSpace(lifecycle.reviewDigest.Summary)
 		}
 		lifecycle.reviewDigest = &authoritative
+		modelFeedback = &session.Digest{Summary: authoritative.Summary}
 		request.Anchor = wholePlanAnchor(s.session.Plan)
 		request.Instruction = reviewIterationInstruction(lifecycle.reviewDigest, "")
 		lifecycle.consumedSideAnswerIDs = append([]string(nil), session.SelectContext(*s.session, session.ContextOptions{}).AnswerIDs...)
@@ -1131,7 +1171,10 @@ func (s *Server) prepareProposalLocked(request proposeSectionRequest, lifecycle 
 			reviewDigest:          cloneDigestPointer(pending.ReviewDigest),
 			consumedSideAnswerIDs: append([]string(nil), pending.ConsumedSideAnswerIDs...),
 		}
-		request.Instruction = reviewIterationInstruction(lifecycle.reviewDigest, request.Instruction)
+		refinement = request.Instruction
+		modelFeedback = lifecycle.reviewDigest
+		frozenFeedback = modelFeedback != nil
+		request.Instruction = reviewIterationInstruction(lifecycle.reviewDigest, refinement)
 	}
 	if request.Instruction == "" {
 		return preparedProposal{}, responseError{status: http.StatusBadRequest, message: "invalid section proposal json"}
@@ -1159,7 +1202,7 @@ func (s *Server) prepareProposalLocked(request proposeSectionRequest, lifecycle 
 		return preparedProposal{}, responseError{status: http.StatusConflict, message: "apply or discard the pending proposal before iterating a different section"}
 	}
 	prepared := preparedProposal{
-		request:               s.sectionIterationRequestLocked(request),
+		request:               s.sectionIterationRequestLocked(request, modelFeedback, refinement, frozenFeedback),
 		lifecycle:             lifecycle,
 		baseRevisionID:        s.session.CurrentRevisionID,
 		basePendingProposalID: pendingProposalID(s.session.PendingProposal),
@@ -1889,7 +1932,7 @@ func (s *Server) threadByID(threadID string) (session.Thread, bool) {
 	return session.Thread{}, false
 }
 
-func (s *Server) sectionIterationRequestLocked(request proposeSectionRequest) sectioniter.Request {
+func (s *Server) sectionIterationRequestLocked(request proposeSectionRequest, feedback *session.Digest, refinement string, frozenFeedback bool) sectioniter.Request {
 	basePlan := s.session.Plan
 	replacementAnchor := request.Anchor
 	rootAppliedAnchor := session.Anchor{}
@@ -1917,6 +1960,15 @@ func (s *Server) sectionIterationRequestLocked(request proposeSectionRequest) se
 		includedThreadIDs = append(includedThreadIDs, selection.ThreadIDs...)
 	}
 	protocolRevisionID := s.protocolRevisionIDLocked()
+	modelInstruction := request.Instruction
+	if feedback != nil {
+		modelInstruction = ""
+	}
+	if frozenFeedback {
+		// The pending whole-plan proposal retains its original approved
+		// feedback. Send that snapshot once, alongside the new refinement.
+		selection = session.ContextSelection{}
+	}
 	return sectioniter.Request{
 		RevisionID:          protocolRevisionID,
 		ThreadID:            request.ThreadID,
@@ -1931,7 +1983,9 @@ func (s *Server) sectionIterationRequestLocked(request proposeSectionRequest) se
 			FilePath:         s.session.PlanPath,
 			Plan:             basePlan,
 			Target:           replacementAnchor,
-			Instruction:      request.Instruction,
+			Instruction:      modelInstruction,
+			ReviewFeedback:   feedback,
+			Refinement:       refinement,
 			Threads:          s.session.Threads,
 			SideAnswers:      s.session.SideAnswers,
 			Selection:        &selection,

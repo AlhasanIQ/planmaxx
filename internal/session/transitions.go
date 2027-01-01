@@ -3,6 +3,7 @@ package session
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 type TransitionKind string
@@ -49,6 +50,49 @@ func (s *Session) RestoreRevision(revisionID string, content string) (Revision, 
 	return revision, nil
 }
 
+func (s *Session) EditRevision(revisionID string, plan string) (Revision, error) {
+	if revisionID == "" {
+		return Revision{}, &TransitionError{Kind: TransitionInvariant, Message: "revision id is required"}
+	}
+	if revisionID != s.CurrentRevisionID {
+		return Revision{}, &TransitionError{Kind: TransitionStale, Message: "plan revision changed; reload the review before editing"}
+	}
+	if s.PendingProposal != nil {
+		return Revision{}, &TransitionError{Kind: TransitionBlocked, Message: "apply or discard the pending proposal before editing the plan"}
+	}
+	if strings.TrimSpace(plan) == "" {
+		return Revision{}, &TransitionError{Kind: TransitionInvariant, Message: "plan must not be blank"}
+	}
+	if plan == s.Plan {
+		return Revision{}, &TransitionError{Kind: TransitionInvariant, Message: "plan is unchanged"}
+	}
+
+	before := cloneForTransition(*s)
+	revision := s.addRevision(revisionID, RevisionSourceManual, plan, Anchor{}, "Edited plan")
+	for i := range s.Threads {
+		thread := &s.Threads[i]
+		if thread.Lifecycle() != ThreadLifecycleActive {
+			continue
+		}
+		if thread.SelectedText != "" && !anchorMatchesText(before.Plan, thread.Anchor, thread.SelectedText) {
+			_ = s.DetachThread(thread.ID)
+			continue
+		}
+		anchor, ok := reanchorThreadInPlan(*thread, before.Plan, plan)
+		if !ok {
+			_ = s.DetachThread(thread.ID)
+			continue
+		}
+		thread.Anchor = anchor
+		thread.RevisionID = revision.ID
+	}
+	if err := s.Validate(); err != nil {
+		*s = before
+		return Revision{}, err
+	}
+	return revision, nil
+}
+
 func (s *Session) Validate() error {
 	if s.ID == "" {
 		return invariant("session id is empty")
@@ -59,7 +103,7 @@ func (s *Session) Validate() error {
 	revisions := make(map[string]Revision, len(s.Revisions))
 	allowedSources := map[string]bool{
 		RevisionSourceInitial: true, RevisionSourceTurn: true, RevisionSourceImmediate: true,
-		RevisionSourceIteration: true, RevisionSourceExternal: true,
+		RevisionSourceIteration: true, RevisionSourceExternal: true, RevisionSourceManual: true,
 	}
 	for index, revision := range s.Revisions {
 		if revision.ID == "" {

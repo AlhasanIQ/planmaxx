@@ -1,17 +1,5 @@
-Create a concise review digest for the plan below.
-
-Keep explicit reviewer feedback separate from agent-generated plan text. Include only side-question answers the reviewer chose to include.
-
-{{.ProtocolDocumentation}}
-
-Agent-generated plan:
-{{.Plan}}
-
-Feedback for iteration or approval:
-{{.ReviewerDecisions}}
-
-Included side-question answers:
-{{.PromotedSideAnswers}}
-
-Model-facing review context (the XML tags are metadata, not plan text):
-{{.ReviewContext}}
+<planmaxx_digest_request version="1">
+  <task>Create a concise review digest for the supplied plan.</task>
+  <instructions>Keep human reviewer decisions distinct from plan text. Include only the side-question answers explicitly supplied. The review_target tags mark references in the source. Leave the plan unchanged.</instructions>
+{{.}}
+</planmaxx_digest_request>

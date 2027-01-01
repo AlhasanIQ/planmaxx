@@ -10,8 +10,7 @@ import (
 )
 
 func BuildPrompt(s session.Session) string {
-	selection := session.SelectContext(s, session.ContextOptions{})
-	return prompts.ReviewDigest(s.Plan, selection.InstructionMessages(), selectedAnswers(s, selection), reviewxml.Handoff(s), s.PlanFormat)
+	return prompts.ReviewDigest(reviewxml.Handoff(s))
 }
 
 func DraftFromState(s session.Session) session.Digest {

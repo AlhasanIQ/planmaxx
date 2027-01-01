@@ -1,0 +1,139 @@
+.plan-editor {
+  margin: auto;
+  width: min(92rem, 96vw);
+  height: min(66rem, 94dvh);
+  max-width: 100vw;
+  max-height: 100dvh;
+  padding: 0;
+  overflow: hidden;
+  background: var(--color-surface);
+  color: var(--color-foreground);
+  border: 1px solid var(--color-border);
+  border-radius: 1rem;
+  box-shadow: var(--shadow-pop);
+}
+
+.plan-editor[open] { display: flex; flex-direction: column; }
+.plan-editor::backdrop { background: rgb(12 21 20 / 58%); backdrop-filter: blur(4px); }
+.plan-editor > header, .plan-editor > footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: .75rem 1rem;
+  gap: .5rem;
+  background: var(--color-surface-elevated);
+}
+
+.plan-editor h2, .editor-modes, .editor-modes button {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+
+.plan-editor h2 { font-weight: 650; }
+.plan-editor h2 small { font: 12px var(--font-mono); color: var(--color-foreground-muted); }
+.editor-modes { gap: .2rem; padding: .2rem; background: var(--color-surface-muted); border-radius: .55rem; }
+.editor-modes button {
+  padding: .45rem .8rem;
+  font-size: .825rem;
+  font-weight: 550;
+  border-radius: .4rem;
+  color: var(--color-foreground-muted);
+}
+
+.editor-modes button[aria-pressed="true"] {
+  background: var(--color-surface-elevated);
+  color: var(--color-accent-strong);
+  box-shadow: var(--shadow-soft);
+}
+
+.editor-panes {
+  border-block: 1px solid var(--color-border);
+  display: flex;
+  gap: 1px;
+  min-height: 0;
+  flex: 1;
+  background: var(--color-border);
+}
+
+.editor-panes section:not([hidden]) {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  background: var(--color-surface-elevated);
+}
+
+.editor-label {
+  background: var(--color-surface-muted);
+  color: var(--color-foreground-muted);
+  padding: .55rem 1.25rem;
+  font-size: .78rem;
+  font-weight: 500;
+}
+
+.editor-visual iframe, .editor-article, .editor-source textarea {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.editor-article { padding: 1.5rem clamp(.875rem, 4vw, 4rem) 6rem; }
+.editor-block, .editor-article textarea {
+  display: block;
+  max-width: 48rem;
+  margin-inline: auto;
+  cursor: text;
+  min-height: 1.7em;
+  border-radius: .4rem;
+  overflow-wrap: anywhere;
+}
+
+.editor-block:hover { outline: 5px solid var(--color-accent-soft); background: var(--color-accent-soft); }
+.editor-block a { pointer-events: none; }
+.editor-block table { overflow-wrap: normal; }
+.editor-block :is(td, th) { min-width: 6em; }
+.editor-block :is(pre, .markdown-table-scroll) { scrollbar-width: thin; }
+.editor-source .editor-label { padding-block: .2rem; display: flex; align-items: center; justify-content: space-between; }
+.editor-source .editor-label div { display: flex; gap: .2rem; }
+.editor-source .editor-label button {
+  display: grid;
+  place-items: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  border-radius: .35rem;
+}
+.editor-source .editor-label button:hover { background: var(--color-surface-elevated); color: var(--color-accent-strong); }
+.editor-label { min-height: 2.25rem; }
+.editor-block:focus-visible { outline: 2px solid var(--color-accent); }
+.editor-block:has(h2, h3) { margin-top: 1.5em; }
+.editor-article textarea, .editor-source textarea {
+  font: 14px/1.65 var(--font-mono);
+  tab-size: 2;
+  padding: 1.25rem;
+  background: var(--color-surface);
+  resize: none;
+  outline: none;
+  color: inherit;
+}
+
+.editor-source textarea { white-space: pre; overflow-wrap: normal; }
+.editor-article textarea { width: 100%; padding: .5em; }
+.editor-article textarea:focus, .editor-source textarea:focus { box-shadow: inset 0 0 0 2px var(--color-accent); }
+.plan-editor > footer p { margin-right: auto; color: var(--color-foreground-muted); font-size: .79rem; }
+.plan-editor > footer strong { color: var(--color-foreground); font-weight: 550; margin-right: .5em; }
+.plan-editor > p[role="alert"] { color: var(--color-danger); padding: .5rem 1rem; font-size: .875rem; }
+
+@media (max-width: 720px) {
+  .plan-editor { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
+  .plan-editor > header, .plan-editor > footer { padding: .5rem .75rem; }
+  .plan-editor > footer { padding-bottom: max(.65rem, env(safe-area-inset-bottom)); }
+  .editor-modes { order: 1; width: 100%; }
+  .editor-modes button { flex: 1; padding-inline: .35rem; justify-content: center; }
+  .editor-panes { flex-direction: column; }
+  .editor-article textarea, .editor-source textarea { font-size: 16px; }
+  .plan-editor > footer span { display: block; max-width: 20ch; }
+}

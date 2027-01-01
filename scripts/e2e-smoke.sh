@@ -36,7 +36,7 @@ support teams.
 PLAN
 
 cd "$ROOT"
-go run ./cmd/planmaxx review --no-browser --save-to-file "$SAVED_PLAN" "$PLAN" >"$STDOUT_LOG" 2>"$STDERR_LOG" &
+PLANMAXX_NO_UPDATE_CHECK=1 go run ./cmd/planmaxx review --agent none --local-bundle --no-browser --save-to-file "$SAVED_PLAN" "$PLAN" >"$STDOUT_LOG" 2>"$STDERR_LOG" &
 PID=$!
 
 URL=""
@@ -83,6 +83,8 @@ curl -fsS -H 'Content-Type: application/json' -d "$FINAL_JSON" "$URL/api/finaliz
 wait "$PID"
 PID=""
 
-grep -q 'Validate audit logging before export rollout.' "$STDOUT_LOG"
+grep -qx '<planmaxx_handoff version="1">' "$STDOUT_LOG"
+grep -qx '</planmaxx_handoff>' "$STDOUT_LOG"
+grep -q '<message author="reviewer">Validate audit logging before export rollout.</message>' "$STDOUT_LOG"
 cmp -s "$PLAN" "$SAVED_PLAN"
-printf 'PlanMaxx smoke passed: %s\n' "$URL"
+printf 'PlanMaxx smoke passed\n'

@@ -1,6 +1,6 @@
 import { decodeHTMLAttribute } from "entities";
 import { closesFence, fenceMarker, type FenceMarker } from "./fences";
-import { Lexer, Tokenizer, Marked, type Tokens } from "marked";
+import { Lexer, Tokenizer, Marked, Renderer, type Tokens } from "marked";
 
 const escapeHTML = (raw: string) =>
   raw
@@ -14,7 +14,7 @@ const escapeRawHTMLText = (raw: string) => escapeHTML(raw).replace(/=/g, "&#61;"
 
 const allowedHrefProtocols = new Set(["http:", "https:", "mailto:"]);
 
-const inlineMarkdown = new Marked({
+const markdown = new Marked({
   gfm: true,
   breaks: false,
   renderer: {
@@ -34,11 +34,28 @@ const inlineMarkdown = new Marked({
     image({ text }: Tokens.Image) {
       return escapeHTML(text);
     },
+    table(token: Tokens.Table) {
+      const table = Renderer.prototype.table.call(this, token);
+      return `<div class="markdown-table-scroll" role="region" aria-label="Table" tabindex="0">${table}</div>\n`;
+    },
   },
 });
 
+// Editor previews use native block structure; review rows keep source lines.
+export function renderMarkdownArticle(source: string): string {
+  return markdown.parse(source, { async: false });
+}
+
 function renderInlineMarkdown(raw: string): string {
-  return inlineMarkdown.parseInline(raw) as string;
+  return markdown.parseInline(raw, { async: false });
+}
+
+function headingMarkup(level: number, content: string): LineRender {
+  return {
+    kind: "heading",
+    level,
+    html: `<h${level}>${renderInlineMarkdown(content)}</h${level}>`,
+  };
 }
 
 function safeHref(href: string): boolean {
@@ -126,39 +143,30 @@ export function renderPlanLines(plan: string): LineRender[] {
       index += table.consumed - 1;
       continue;
     }
-    if (/^\s*---+\s*$/.test(line)) {
-      rendered.push({
-        kind: "hr",
-        html: `<span class="block w-full border-t border-border my-1"></span>`,
-      } satisfies LineRender);
-      continue;
-    }
-    const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+    const heading = /^ {0,3}(#{1,6})(?:[ \t]+|$)(.*)$/.exec(line);
     if (heading) {
-      const level = heading[1].length;
-      const inner = renderInlineMarkdown(heading[2]);
-      const sizes: Record<number, string> = {
-        1: "text-2xl font-semibold tracking-tight",
-        2: "text-xl font-semibold tracking-tight",
-        3: "text-base font-semibold",
-        4: "text-sm font-semibold",
-        5: "text-sm font-semibold text-foreground-muted",
-        6: "text-xs font-semibold uppercase tracking-wider text-foreground-muted",
-      };
-      rendered.push({
-        kind: "heading",
-        level,
-        html: `<h${level} class="${sizes[level] ?? sizes[3]}">${inner}</h${level}>`,
-      } satisfies LineRender);
+      rendered.push(headingMarkup(heading[1].length, heading[2].replace(/(?:^|[ \t]+)#+[ \t]*$/, "")));
       continue;
     }
-    const quote = /^>\s?(.*)$/.exec(line);
+    const next = lines[index + 1];
+    if (next && /^ {0,3}(?:=+|-+)[ \t]*$/.test(next)) {
+      const [token] = markdown.lexer(line + "\n" + next);
+      if (token?.type === "heading" && token.raw.includes("\n")) {
+        const { depth, text } = token as Tokens.Heading;
+        rendered.push(headingMarkup(depth, text), { kind: "blank", html: "" });
+        sourceOffset += next.length + 1;
+        index++;
+        continue;
+      }
+    }
+    if (/^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(line)) {
+      rendered.push({ kind: "hr", html: '<hr class="markdown-rule">' });
+      continue;
+    }
+    const quote = /^ {0,3}>[ \t]?(.*)$/.exec(line);
     if (quote) {
-      const inner = renderInlineMarkdown(quote[1] || "");
-      rendered.push({
-        kind: "quote",
-        html: `<span class="border-l-2 border-border-strong pl-3 text-foreground-muted block">${inner}</span>`,
-      } satisfies LineRender);
+      const inner = renderInlineMarkdown(quote[1]);
+      rendered.push({ kind: "quote", html: `<blockquote>${inner}</blockquote>` });
       continue;
     }
     const listMatch = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(line);
@@ -267,7 +275,7 @@ function tableAt(lines: string[], start: number, source: string, offset: number)
   const delimiter = lines[start + 1];
   if (!delimiter || !/^[ |:\-]+$/.test(delimiter) || !/[:|]/.test(delimiter)) return null;
   // Verify the prefix without tokenizing the whole document suffix.
-  if (inlineMarkdown.lexer(lines[start] + "\n" + delimiter)[0]?.type !== "table") return null;
+  if (markdown.lexer(lines[start] + "\n" + delimiter)[0]?.type !== "table") return null;
   const tokenizer = new Tokenizer();
   new Lexer({ gfm: true, tokenizer });
   const first = tokenizer.table(source.slice(offset));

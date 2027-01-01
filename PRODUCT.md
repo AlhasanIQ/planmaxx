@@ -65,7 +65,10 @@ variable. Reviewers can explicitly select `codex`, `claude`, `grok`, or `none`.
   anchors used by comments, side questions, iteration, revisions, and handoff.
 - Preview removes authored scripts, event handlers, controls, and remote
   resources. A nonce-restricted PlanMaxx bridge runs in an opaque,
-  network-blocked iframe solely to relay annotations and highlights.
+  network-blocked iframe to relay annotations, search results and text edits.
+- New plans default to HTML. Manual edits create review revisions in the
+  original source format. Only final approval writes the reviewed source.
+- Agent requests and approved handoffs each use one versioned XML document.
 - Attachment availability and operation capabilities come from the server.
 - One unified status identifies the main calling agent as waiting during review
   and temporarily foregrounds a running disposable subagent during assisted

@@ -383,8 +383,8 @@ func TestReviewUpdateCheckEndToEnd(t *testing.T) {
 		waitSuccess(t, review)
 
 		output := review.stdout.String()
-		assertContains(t, output, "A PlanMaxx update is available (1.0.0 -> 1.1.0).")
-		assertContains(t, output, "Run `planmaxx update`")
+		assertContains(t, output, "<notice kind=\"update\">PlanMaxx update available (1.0.0 -&gt; 1.1.0).")
+		assertContains(t, output, "Run planmaxx update")
 		if strings.Contains(output, "Tell the user") {
 			t.Fatalf("update notice addressed an assumed calling agent: %q", output)
 		}
@@ -410,7 +410,7 @@ func TestReviewUpdateCheckEndToEnd(t *testing.T) {
 		finalize(t, review.url, digest("Failed update check approved", nil, nil))
 		waitSuccess(t, review)
 
-		if strings.Contains(review.stdout.String(), "Agent maintenance notice") {
+		if strings.Contains(review.stdout.String(), `<notice kind="update">`) {
 			t.Fatalf("failed update check added a notice: %q", review.stdout.String())
 		}
 		if fixture.hitCount("/latest") != 1 {

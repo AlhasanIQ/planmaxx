@@ -222,14 +222,14 @@ func TestBuildSideQuestionPromptIncludesProvenance(t *testing.T) {
 	})
 
 	for _, want := range []string{
-		"Question about the plan",
+		"<planmaxx_question_request",
 		"What should move first?",
 		"/repo/plan.md",
 		"/repo/plan.md:10:4-10:7",
 		"CLI",
 		"1. CLI",
 		"2. UI",
-		"marked plan text and excerpt",
+		"selected text and plan excerpt",
 		"planmaxx_side_question",
 		"<selected_text>CLI</selected_text>",
 	} {

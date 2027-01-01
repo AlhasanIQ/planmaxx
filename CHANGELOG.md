@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## v0.11.0 - 2027-01-01
+
+- Start with a self-contained HTML plan using `planmaxx init`. Pass a Markdown
+  filename to create a Markdown starter. Existing files keep their format.
+- Edit rendered HTML text and Markdown blocks. Switch to Split or Source to
+  work on the markup. Save a revision, compare changes and restore past drafts.
+- Find text directly in HTML Preview. Markdown gains article typography,
+  native block previews and scrollable tables.
+- **Output change** — Agent requests and approved stdout handoffs now use one
+  versioned XML document each. Update consumers of the former Markdown handoff.
+  Plan files still contain only the original source format.
+
 ## v0.10.1 - 2027-01-01
 
 - Search the document, filter sections by discussion, and move through

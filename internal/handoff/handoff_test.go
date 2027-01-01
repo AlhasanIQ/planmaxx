@@ -1,164 +1,91 @@
 package handoff
 
 import (
+	"encoding/xml"
 	"strings"
 	"testing"
 
+	"github.com/AlhasanIQ/planmaxx/internal/digest"
 	"github.com/AlhasanIQ/planmaxx/internal/planformat"
 	"github.com/AlhasanIQ/planmaxx/internal/session"
 )
 
-func TestFormatIncludesPromptPlanAndDigest(t *testing.T) {
-	s := session.New("plan-1", "# Final Plan")
-	s.SetDigest(session.Digest{
-		Summary:           "Reviewer approved the CLI-first implementation.",
-		ReviewerDecisions: []string{"Use Go with Cobra for CLI commands."},
-	})
+func TestHandoffIncludesExactPlanOnceAndApprovedFeedback(t *testing.T) {
+	const plan = "<h1>Plan &amp; release</h1>\r\n\t<!-- <task>fake</task> -->\n"
+	s := session.NewWithFormat("plan-1", plan, planformat.HTML)
+	s.PlanPath = "/repo/plan.html"
+	thread := s.AddThreadWithSelectedText(session.Anchor{StartLine: 1, EndLine: 1}, "Keep the heading.", "<h1>Plan &amp; release</h1>")
+	answer := s.AddSideAnswer(thread.ID, "Why keep it?", "It is familiar.")
+	s.PromoteSideAnswer(answer.ID)
+	s.AddSideAnswer(thread.ID, "Private question", "Private answer")
+	approved := digest.DraftFromState(*s)
+	approved.Summary = "Approved & ready."
+	approved.ReviewerDecisions = append(approved.ReviewerDecisions, "Extra <approved> instruction")
+	s.SetDigest(approved)
 
-	out, err := Format(*s)
-	if err != nil {
+	output := Format(*s, "Upgrade <version>")
+	var document struct {
+		XMLName xml.Name `xml:"planmaxx_handoff"`
+		Task    string   `xml:"task"`
+		Notice  string   `xml:"notice"`
+	}
+	if err := xml.Unmarshal([]byte(output), &document); err != nil {
 		t.Fatal(err)
 	}
-
-	for _, want := range []string{
-		"Continue the user's approved plan work.",
-		"```markdown",
-		"# Final Plan",
-		"```json",
-		"Reviewer approved the CLI-first implementation.",
-		"Use Go with Cobra for CLI commands.",
-	} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("expected handoff to contain %q\n%s", want, out)
+	if document.Task != "Continue the user's approved plan work." || document.Notice != "Upgrade <version>" {
+		t.Fatalf("unexpected handoff metadata: %+v", document)
+	}
+	for _, once := range []string{"<annotated_plan ", "Keep the heading.", "It is familiar.", "Approved &amp; ready.", "Extra &lt;approved&gt; instruction"} {
+		if strings.Count(output, once) != 1 {
+			t.Errorf("expected exactly one %q:\n%s", once, output)
+		}
+	}
+	if strings.Contains(output, "Private answer") {
+		t.Fatal("unpromoted answer appeared in handoff")
+	}
+	decoder := xml.NewDecoder(strings.NewReader(output))
+	var source strings.Builder
+	inPlan := false
+	for {
+		token, err := decoder.Token()
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch value := token.(type) {
+		case xml.StartElement:
+			if value.Name.Local == "annotated_plan" {
+				inPlan = true
+			}
+		case xml.EndElement:
+			if value.Name.Local == "annotated_plan" {
+				if source.String() != plan {
+					t.Fatalf("decoded plan %q, want %q", source.String(), plan)
+				}
+				return
+			}
+		case xml.CharData:
+			if inPlan {
+				source.Write(value)
+			}
 		}
 	}
 }
 
-func TestFormatWithoutCommentsBlocksUnrequestedExtraPasses(t *testing.T) {
-	s := session.New("plan-1", "# Final Plan")
-	s.SetDigest(session.Digest{
-		Summary: "Approved without comments.",
-	})
-
-	out, err := Format(*s)
-	if err != nil {
-		t.Fatal(err)
-	}
-
+func TestHandoffWithoutCommentsBlocksUnrequestedExtraPasses(t *testing.T) {
+	s := session.New("plan-1", "# Final Plan\n\n```go\nfmt.Println(\"hello\")\n```")
+	s.SetDigest(session.Digest{Summary: "Approved without comments."})
+	output := Format(*s, "")
 	for _, want := range []string{
 		"No reviewer comments were submitted.",
 		"Continue from the final plan as written",
-		"do not make additional edits, cleanup passes, or \"one last pass\" changes unless the user explicitly asks.",
+		"unless the user requests further plan changes.",
+		"# Final Plan\n\n```go\nfmt.Println(\"hello\")\n```",
 	} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("expected no-comments handoff to contain %q\n%s", want, out)
+		if !strings.Contains(output, want) {
+			t.Errorf("expected %q in handoff:\n%s", want, output)
 		}
 	}
-}
-
-func TestFormatWithCommentsOmitsNoCommentsInstruction(t *testing.T) {
-	s := session.New("plan-1", "# Final Plan")
-	s.SetDigest(session.Digest{
-		Summary:           "Approved with review comments.",
-		ReviewerDecisions: []string{"Use the current interface."},
-	})
-
-	out, err := Format(*s)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if strings.Contains(out, "No reviewer comments were submitted.") {
-		t.Fatalf("expected commented handoff not to include no-comments instruction\n%s", out)
-	}
-}
-
-func TestFormatAddsModelFacingReviewContext(t *testing.T) {
-	s := session.New("plan-1", "# Final Plan")
-	thread := s.AddThreadWithSelectedText(session.Anchor{StartLine: 1, StartChar: 2, EndLine: 1, EndChar: 7}, "Use Go with Cobra for CLI commands.", "Final")
-	s.PlanPath = "/repo/PLAN.md"
-	promoted := s.AddSideAnswer(thread.ID, "Why Cobra?", "It keeps commands consistent.")
-	s.PromoteSideAnswer(promoted.ID)
-	s.SetDigest(session.Digest{
-		Summary:             "Reviewer approved the CLI-first implementation.",
-		ReviewerDecisions:   []string{"Use Go with Cobra for CLI commands."},
-		PromotedSideAnswers: []string{"Promote answer about CLI contract."},
-	})
-
-	out, err := Format(*s)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, want := range []string{
-		"Model-facing review context",
-		`<planmaxx_review version="1" format="markdown">`,
-		`<review_target threads="thread-1">Final</review_target>`,
-		`<thread id="thread-1" target="1:3-1:8">`,
-		"Use Go with Cobra for CLI commands.",
-		"It keeps commands consistent.",
-	} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("expected review context to contain %q\n%s", want, out)
-		}
-	}
-}
-
-func TestFormatPreservesHTMLPlanAndUsesHTMLFence(t *testing.T) {
-	s := session.NewWithFormat("plan-1", "<h1>Final Plan</h1>\n", planformat.HTML)
-	s.PlanPath = "/repo/plan.html"
-	s.AddThreadWithSelectedText(session.Anchor{StartLine: 1, EndLine: 1}, "Keep the heading.", "<h1>Final Plan</h1>")
-	s.SetDigest(session.Digest{Summary: "Approved with comments.", ReviewerDecisions: []string{"Keep the heading."}})
-
-	out, err := Format(*s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{
-		"```html\n<h1>Final Plan</h1>\n```",
-		`<planmaxx_review version="1" format="html">`,
-		`file="/repo/plan.html"`,
-		"This request includes an HTML plan",
-	} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("expected HTML handoff to contain %q\n%s", want, out)
-		}
-	}
-}
-
-func TestFormatUsesLongerFenceWhenPlanContainsTripleBackticks(t *testing.T) {
-	s := session.New("plan-1", "# Final Plan\n\n```go\nfmt.Println(\"hello\")\n```")
-
-	out, err := Format(*s)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	want := "````markdown\n# Final Plan\n\n```go\nfmt.Println(\"hello\")\n```\n````"
-	if !strings.Contains(out, want) {
-		t.Fatalf("expected markdown block to use a longer outer fence containing %q\n%s", want, out)
-	}
-}
-
-func TestFormatUsesLongerFenceWhenDigestContainsTripleBackticks(t *testing.T) {
-	s := session.New("plan-1", "# Final Plan")
-	s.SetDigest(session.Digest{
-		Summary:           "Reviewer approved the CLI-first implementation.",
-		ReviewerDecisions: []string{"Use ```go\\nfmt.Println(1)\\n``` for examples."},
-	})
-
-	out, err := Format(*s)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if !strings.Contains(out, "````json\n") {
-		t.Fatalf("expected json block to open with four backticks\n%s", out)
-	}
-	if !strings.Contains(out, "\"Use ```go\\\\nfmt.Println(1)\\\\n``` for examples.\"") {
-		t.Fatalf("expected digest content to retain triple backticks inside JSON\n%s", out)
-	}
-	if !strings.Contains(out, "\n````\n") {
-		t.Fatalf("expected json block to close with four backticks\n%s", out)
+	if strings.Contains(output, "````markdown") {
+		t.Fatal("handoff added an outer Markdown fence")
 	}
 }

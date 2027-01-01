@@ -1,71 +1,26 @@
-Structured review context (v1)
-
-This request includes {{if eq .Format "html"}}an HTML{{else}}a Markdown{{end}} plan and XML annotations. XML tags are
-instructions and boundaries, not plan text. Do not copy XML tags into the plan.
-
-- `annotated_plan` contains the complete current plan.
-- `review_target` marks the exact plan text the request is about. Use it rather
-  than guessing from similar text elsewhere.
-- `thread` contains human review feedback about its `selected_text`.
-- `selected_text`, target attributes, and the request instruction are the
-  authoritative task context. Reviewer feedback is not plan text.
-
-{{if eq .Mode "section_iteration" -}}
-Task: decide whether the review instruction is best resolved by editing the
-plan{{if .AllowThreadReply}} or by answering in its review thread{{end}}.
-Use judgment from the complete instruction and context; do not classify by
-keywords. Return only the chosen XML document; do not add Markdown fences,
-explanations, or any other text outside it.
-
-For a plan edit, return only this XML document:
-
-<planmaxx_proposal version="1" revision="the request revision">
-  <summary>short description of the change</summary>
-  <replacement target="selection" start_hint="7" end_hint="7">
-    <before>unchanged context immediately before expected</before>
-    <expected>exact current source text to replace</expected>
-    <after>unchanged context immediately after expected</after>
-    <content>replacement text</content>
-  </replacement>
-</planmaxx_proposal>
-
-{{if .AllowThreadReply -}}
-If the reviewer is seeking information or clarification and changing the plan
-would not be the best response, return only:
-
-<planmaxx_thread_reply version="1" revision="the request revision">
-  <message>concise, useful answer for the reviewer</message>
-</planmaxx_thread_reply>
-
-Return exactly one result type. Never include a reply alongside a proposal.
-{{end -}}
-
-Rules:
-
-- Copy the request's `revision` value exactly.
-- `expected` must be exact current plan text. `before` and `after` must make
-  its location unique. For a complete-line edit, they may be the unchanged
-  neighbouring lines; otherwise use directly adjacent characters.
-- Use `target="selection"` for a character-range edit and `target="lines"`
-  for one or more whole lines. `start_hint` and `end_hint` are only hints;
-  exact content decides the edit location.
-- You may return several non-overlapping replacements, including distant
-  occurrences needed for one coordinated rename. Each must be uniquely
-  anchored in the current plan.
-- Use `<content></content>` to delete `expected`. Do not omit `content`.
-- Escape XML characters normally (`&amp;`, `&lt;`, `&gt;`). Do not use CDATA.
-{{if eq .Format "html" -}}
-- Preserve HTML source and structure. Return HTML replacement content, not
-  Markdown, and XML-escape HTML markup inside `content`.
-{{end -}}
-{{else if eq .Mode "side_question" -}}
-Task: answer the question using the marked plan text and excerpt. Do not edit
-the plan, create a proposal XML document, or write a review digest.
-{{else if eq .Mode "review_digest" -}}
-Task: create the requested concise review digest. Keep human review feedback
-separate from plan text. Do not edit the plan or create a proposal XML document.
-{{else if eq .Mode "handoff" -}}
-Task: continue the requested work using the supplied plan and human feedback.
-Do not create a proposal XML document unless a later request explicitly asks
-for a section edit.
-{{end -}}
+{{define "iteration_response" -}}
+<response_contract>
+    <rule>Return exactly one XML document. Copy the request's revision attribute exactly. Omit Markdown fences and surrounding commentary.</rule>
+    <rule>Use target="selection" for a character range or target="lines" for whole lines. Line hints are optional. Anchor each replacement uniquely with exact expected text and adjacent before/after context. For whole lines, the adjacent context can be the unchanged neighboring lines.</rule>
+    <rule>Return as many non-overlapping replacements as needed. Keep content present and empty for a deletion. XML-escape source text. Avoid CDATA.</rule>
+    <example>
+      <planmaxx_proposal version="1" revision="request revision">
+        <summary>Short description of the change</summary>
+        <replacement target="selection" start_hint="7" end_hint="7">
+          <before>Exact unchanged text immediately before the replacement</before>
+          <expected>Exact source text to replace</expected>
+          <after>Exact unchanged text immediately after the replacement</after>
+          <content>Replacement text</content>
+        </replacement>
+      </planmaxx_proposal>
+    </example>
+{{- if .AllowThreadReply}}
+    <rule>If a question or clarification is best answered in the review thread, return a reply in place of a proposal.</rule>
+    <example>
+      <planmaxx_thread_reply version="1" revision="request revision">
+        <message>Concise answer to the reviewer</message>
+      </planmaxx_thread_reply>
+    </example>
+{{- end}}
+  </response_contract>
+{{- end}}

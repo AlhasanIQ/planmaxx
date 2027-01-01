@@ -1,0 +1,4 @@
+  <workspace_constraints project_source="{{attr .Source}}" workspace="{{attr .Workspace}}" working_directory="{{attr .WorkingDirectory}}">
+    <instruction>Use the copied workspace for read-only file inspection. Resolve project source paths against the copy when opening files. Preserve original paths and exact text in plan edits and quoted plan source. The provided file inspection tools accept absolute paths under the copy.</instruction>
+    <instruction>Leave files unchanged. Do not run shell commands, spawn subagents, access memory, or search the web.</instruction>
+  </workspace_constraints>

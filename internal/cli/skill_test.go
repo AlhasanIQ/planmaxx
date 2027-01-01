@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/xml"
 	"errors"
 	"os"
 	"path/filepath"
@@ -1299,12 +1300,12 @@ func TestRepoSkillMatchesEmbeddedTemplate(t *testing.T) {
 	if string(repoSkill) != string(embeddedSkill) {
 		t.Fatalf("top-level SKILL.md must match internal/cli/SKILL.md")
 	}
-	for _, want := range []string{"user-scoped `.planmaxx` bundle", "`--local-bundle`", "`<plan-file>.planmaxx` beside the plan"} {
+	for _, want := range []string{"user-scoped bundle", `name="--local-bundle"`, "PLAN_FILE.planmaxx beside the plan"} {
 		if !strings.Contains(string(embeddedSkill), want) {
 			t.Fatalf("installed skill must document %q", want)
 		}
 	}
-	if !strings.Contains(string(embeddedSkill), "`planmaxx review <plan-file>`") {
+	if !strings.Contains(string(embeddedSkill), "<command>planmaxx review PLAN_FILE</command>") {
 		t.Fatal("Codex skill must use the provider-neutral invocation")
 	}
 	for _, forbidden := range []string{"--claude-session-id", "--grok-session-id", "${SESSION_ID}", "${CLAUDE_SESSION_ID}"} {
@@ -1317,7 +1318,7 @@ func TestRepoSkillMatchesEmbeddedTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(claudeSkill), "`planmaxx review --claude-session-id ${CLAUDE_SESSION_ID} <plan-file>`") ||
+	if !strings.Contains(string(claudeSkill), "<command>planmaxx review --claude-session-id ${CLAUDE_SESSION_ID} PLAN_FILE</command>") ||
 		!strings.Contains(string(claudeSkill), "invocation-only") {
 		t.Fatal("Claude skill must use invocation-scoped Claude session substitution")
 	}
@@ -1331,7 +1332,7 @@ func TestRepoSkillMatchesEmbeddedTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(grokSkill), "`planmaxx review --grok-session-id ${SESSION_ID} <plan-file>`") ||
+	if !strings.Contains(string(grokSkill), "<command>planmaxx review --grok-session-id ${SESSION_ID} PLAN_FILE</command>") ||
 		!strings.Contains(string(grokSkill), "invocation-only") {
 		t.Fatal("Grok skill must use invocation-scoped native session substitution")
 	}
@@ -1393,5 +1394,14 @@ func TestSkillRequiresExplicitRequest(t *testing.T) {
 		if !bytes.Contains(skill, []byte("disable-model-invocation: true")) {
 			t.Error("skill must require manual invocation in harnesses that honor the frontmatter field")
 		}
+		_, body, ok := bytes.Cut(skill, []byte("\n---\n"))
+		var document struct {
+			XMLName xml.Name `xml:"planmaxx_skill"`
+			Task    string   `xml:"task"`
+		}
+		if !ok || xml.Unmarshal(body, &document) != nil || document.Task == "" {
+			t.Fatalf("expected an XML instruction document after the skill frontmatter: %s", body)
+		}
+
 	}
 }

@@ -1,3 +1,4 @@
+import { PlanEditor } from "./components/PlanEditor";
 import { ReadingTools } from "./components/ReadingTools";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api } from "./api";
@@ -232,7 +233,7 @@ function useReviewController() {
   // Keyboard shortcuts.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (completion || e.defaultPrevented || document.querySelector('[role="dialog"]')) return;
+      if (completion || e.defaultPrevented || document.querySelector('dialog[open], [role="dialog"]')) return;
       const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
       const editing = tag === "input" || tag === "textarea" || tag === "select";
       if (editing) return;
@@ -720,6 +721,7 @@ function ReviewScreen({ controller }: { controller: ReviewController }) {
     },
     [setFocusedThreadId, setHoveredThreadId],
   );
+  const [editor, setEditor] = useState<{ plan: string; revisionId: string } | null>(null);
   const [commentView, setCommentView] = useState<CommentView>("inline");
   const revisionComparison = useMemo<RevisionComparison | null>(() => {
 	if (!session || session.pendingProposal || !revisionDiff) return null;
@@ -775,7 +777,19 @@ function ReviewScreen({ controller }: { controller: ReviewController }) {
       />
 
       <main className={`mx-auto w-full px-4 py-5 ${commentView === "alongside" ? "max-w-[1600px]" : "max-w-[1240px]"}`}>
-        <ReadingTools plan={session.plan} />
+        <ReadingTools plan={session.plan} onEdit={
+          busy || iterationRunning || session.pendingProposal || revisionComparison || revisionDiffLoading
+            ? undefined : () => setEditor({ plan: session.plan, revisionId: session.currentRevisionId })
+        } />
+        {editor && (
+          <PlanEditor {...editor} format={session.planFormat} theme={theme.resolved}
+            onClose={() => setEditor(null)}
+            onSaved={id => {
+              setEditor(null);
+              handleClearRevisionDiff();
+              void refresh().then(next => { if (next) void handleCompareRevision(editor.revisionId, id); });
+            }} />
+        )}
         <Plan
           plan={session.plan}
           planFormat={session.planFormat}

@@ -1,13 +1,17 @@
 import { parse, serialize, type DefaultTreeAdapterTypes } from "parse5";
 import { DecodingMode, EntityDecoder, htmlDecodeTree } from "entities/decode";
 import type { Anchor } from "../types";
+import { htmlEditBridgeScript } from "./htmlEditBridge";
 import { htmlPreviewBridgeScript } from "./htmlPreviewBridge";
 
-export function htmlPreviewDocument(source: string, theme: "light" | "dark"): string {
-  const background = theme === "dark" ? "#111831" : "#ffffff";
-  const foreground = theme === "dark" ? "#e6ebf5" : "#0f172a";
-  const muted = theme === "dark" ? "#9aa6bc" : "#5b6573";
-  const border = theme === "dark" ? "#2e3b66" : "#d8dee8";
+export function htmlPreviewDocument(source: string, theme: "light" | "dark", editor?: {
+  generation: number;
+  ranges: Map<string, { start: number; end: number }>;
+}): string {
+  const background = theme === "dark" ? "#1c2221" : "#ffffff";
+  const foreground = theme === "dark" ? "#ebefec" : "#202826";
+  const muted = theme === "dark" ? "#abbab5" : "#596862";
+  const border = theme === "dark" ? "#45534f" : "#dfe4e1";
   const nonce = previewNonce();
   const csp = [
     "default-src 'none'",
@@ -23,23 +27,41 @@ export function htmlPreviewDocument(source: string, theme: "light" | "dark"): st
     "base-uri 'none'",
   ].join("; ");
 
-  const prepared = prepareHTMLPreviewSource(source);
+  const prepared = prepareHTMLPreviewSource(source, editor?.ranges);
   const reviewHead = `
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <style>
   :root { color-scheme: ${theme}; }
   html { background: ${background}; color: ${foreground}; }
-  body { box-sizing: border-box; margin: 0; padding: 24px; font: 14px/1.6 ui-sans-serif, system-ui, sans-serif; }
+  body { box-sizing: border-box; margin: 0; padding: clamp(16px, 4vw, 40px); font: 16px/1.65 ui-sans-serif, system-ui, sans-serif; }
   *, *::before, *::after { box-sizing: inherit; }
   img, video, canvas, svg, table, pre { max-width: 100%; }
+  :where(h1, h2, h3, h4) { line-height: 1.2; text-wrap: balance; letter-spacing: -.02em; }
+  :where(h1, h2) { font-family: Georgia, "Times New Roman", serif; }
+  :where(h1) { font-size: clamp(1.9em, 5vw, 2.65em); }
+  :where(h2) { font-size: 1.8em; }
+  :where(p, li) { overflow-wrap: anywhere; }
+  :where(th) { background: color-mix(in srgb, currentColor 6%, transparent); }
+  :where(pre) { padding: 1em; border-radius: .5em; background: color-mix(in srgb, currentColor 5%, transparent); }
+  :where(summary) { cursor: pointer; font-weight: 600; }
   table { border-collapse: collapse; }
   th, td { border: 1px solid ${border}; padding: 6px 8px; }
   pre { overflow: auto; }
   code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   blockquote { margin-left: 0; padding-left: 1em; border-left: 3px solid ${border}; color: ${muted}; }
 </style>`;
-  const reviewBody = `
+  const reviewBody = editor ? `
+<style>
+  [data-planmaxx-edit] { border-radius: 3px; cursor: text; }
+  [data-planmaxx-edit]:not(:focus) { white-space: inherit; }
+  [data-planmaxx-edit]:hover { background: rgb(25 173 146 / 12%); }
+  [data-planmaxx-edit]:focus { outline: 2px solid #12a88b; outline-offset: 2px; white-space: pre-wrap; }
+  [data-planmaxx-edit]:empty::before { content: "\\200b"; }
+</style>
+<script nonce="${nonce}">const generation = ${editor.generation};
+${htmlEditBridgeScript}
+</script>` : `
 <style>
   script, iframe, frame, object, embed, form, input, button, select, textarea { display: none !important; }
 </style>
@@ -50,9 +72,9 @@ window.__PLANMAXX_PREVIEW__ = ${JSON.stringify({
 })};
 ${htmlPreviewBridgeScript}
 </script>`;
-  return prepared.html
-    .replace(/<head(\s[^>]*)?>/i, (head) => `${head}${reviewHead}`)
-    .replace(/<\/body\s*>/i, `${reviewBody}</body>`);
+  const html = prepared.html.replace(/<head(\s[^>]*)?>/i, head => head + reviewHead);
+  const bodyEnd = html.lastIndexOf("</body>");
+  return html.slice(0, bodyEnd) + reviewBody + html.slice(bodyEnd);
 }
 
 const blockedTags = new Set("script,iframe,frame,object,embed,applet,form,input,button,select,textarea,template,meta,base,link,plaintext,animate,set,animatemotion,animatetransform".split(","));
@@ -79,12 +101,12 @@ export function sanitizeHTMLPreviewSource(source: string): string {
   return prepareHTMLPreviewSource(source).html;
 }
 
-function prepareHTMLPreviewSource(source: string): {
+function prepareHTMLPreviewSource(source: string, ranges?: Map<string, { start: number; end: number }>): {
   html: string;
   textMappings: Record<string, number[]>;
 } {
   const document = parse(source, { sourceCodeLocationInfo: true });
-  const state = { textID: 0, textMappings: {} as Record<string, number[]> };
+  const state = { ranges, textID: 0, textMappings: {} as Record<string, number[]> };
   sanitizeChildren(document, source, state);
   return { html: serialize(document), textMappings: state.textMappings };
 }
@@ -125,7 +147,7 @@ export function sourceOffsetsForAnchor(source: string, anchor: Anchor): { start:
 function sanitizeChildren(
   parent: DefaultTreeAdapterTypes.ParentNode,
   source: string,
-  state: { textID: number; textMappings: Record<string, number[]> },
+  state: { ranges?: Map<string, { start: number; end: number }>; textID: number; textMappings: Record<string, number[]> },
 ) {
   const children: DefaultTreeAdapterTypes.ChildNode[] = [];
   for (const child of parent.childNodes) {
@@ -151,6 +173,7 @@ function sanitizeChildren(
       const raw = source.slice(startOffset, endOffset);
       const exact = raw === child.value;
       const textID = ++state.textID;
+      state.ranges?.set(String(textID), { start: startOffset, end: endOffset });
       if (!exact) {
         const mapping = decodedTextBoundaryMap(raw, child.value, startOffset);
         if (mapping) state.textMappings[String(textID)] = mapping;
@@ -171,7 +194,7 @@ function sanitizeElement(element: DefaultTreeAdapterTypes.Element) {
   const tag = element.tagName.toLowerCase();
   element.attrs = element.attrs.filter((attribute) => {
     const name = attribute.name.toLowerCase();
-    if (name.startsWith("data-planmaxx-") || name === "nonce") return false;
+    if (name.startsWith("data-planmaxx-") || name === "nonce" || name === "contenteditable" || name === "autofocus") return false;
     const safeRasterImage =
       name === "src" &&
       tag === "img" &&

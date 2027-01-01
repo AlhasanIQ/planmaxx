@@ -24,7 +24,8 @@ export const RenderedLine = memo(function RenderedLine({
     onFocusThread(anchoredThreadId);
   }
 
-  const className = `line-content${codeWrap === undefined ? "" : codeWrap ? " plan-code is-wrapped" : " plan-code"}`;
+  const isProse = codeWrap === undefined && sourceIndent === undefined;
+  const className = `line-content${isProse ? " markdown-prose" : ""}${codeWrap === undefined ? "" : codeWrap ? " plan-code is-wrapped" : " plan-code"}`;
   const props = {
     className,
     "data-line-content": lineNumber,

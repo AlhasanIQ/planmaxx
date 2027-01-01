@@ -126,9 +126,8 @@ Claude cloud and Cowork sessions are outside this local CLI integration.
   relative CWD as the parent session. PlanMaxx first uses Grok's ACP
   `_x.ai/session/fork` operation to relocate the recorded CWD structurally,
   then safely rewrites remaining repository-root paths in the isolated
-  child's JSON/JSONL state. `/btw` and iteration can therefore inspect files
-  throughout the copied repository without exposing the real workspace to
-  mutation.
+  child's JSON/JSONL state. The XML request maps file inspection to the copied
+  workspace and preserves the original source text for exact edit anchors.
 - Each assisted operation chooses a new UUID, creates that named child through
   `grok agent --no-leader stdio`, validates the exact source ID, parent CWD,
   child ID, and copied CWD, then runs `grok --cwd <isolated-parent-cwd>
@@ -202,6 +201,22 @@ Press Ctrl+C to interrupt a foreground review. To recover its saved progress,
 run the same review command again. Plain review remains available with
 `planmaxx review --agent none <plan-file>` when an agent check fails.
 
+## Agent context format
+
+Each PlanMaxx request is one versioned XML document. The opening task explains
+the agent's job. Separate elements carry response requirements and review data.
+The annotated source appears once, with review targets marked inline. When
+copying or matching source, read the text inside the plan and discard the XML
+tags. Reviewer feedback, agent replies, promoted answers, and refinements have
+separate elements and remain distinct from source text.
+
+A successful review writes one `planmaxx_handoff` XML document to stdout,
+including any update notice. The saved plan remains the original Markdown or
+HTML format. Side-question answers remain plain text. Section edits and
+thread replies use the existing version 1 proposal and reply XML contracts.
+The installed skills keep native YAML frontmatter for discovery and use XML
+for the instructions loaded by the host harness.
+
 ## Conformance requirements
 
 Before adding another provider, validate:
@@ -210,7 +225,7 @@ Before adding another provider, validate:
 - structured terminal output distinct from progress and diagnostics;
 - explicit non-mutating tool and permission controls;
 - cancellation, timeout, process reaping, and serialization;
-- exact PlanMaxx XML protocol output for side questions and iteration;
+- one parseable XML document for each request and the existing response contracts;
 - user- and repository-scoped skill installation without overwriting unmanaged
   configuration;
 - server-authoritative availability and provider-neutral browser behavior.

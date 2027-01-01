@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -219,7 +220,7 @@ func TestReviewServesPlanAndWritesHandoffOnFinalize(t *testing.T) {
 	oldBeginUpdateCheck := beginUpdateCheck
 	beginUpdateCheck = func(context.Context) <-chan string {
 		notice := make(chan string, 1)
-		notice <- "Agent maintenance notice:\nA PlanMaxx update is available. Tell the user briefly. Run `planmaxx update` to install it."
+		notice <- "PlanMaxx update available. Run planmaxx update to install it."
 		close(notice)
 		return notice
 	}
@@ -306,10 +307,10 @@ func TestReviewServesPlanAndWritesHandoffOnFinalize(t *testing.T) {
 	if !strings.Contains(output, "Continue the user's approved plan work.") {
 		t.Fatalf("expected handoff output, got %q", output)
 	}
-	if !strings.Contains(output, `"summary": "Approved"`) {
+	if !strings.Contains(output, `<summary>Approved</summary>`) {
 		t.Fatalf("expected approved digest summary, got %q", output)
 	}
-	if !strings.Contains(output, "Agent maintenance notice:") || !strings.Contains(output, "`planmaxx update`") {
+	if !strings.Contains(output, `<notice kind="update">PlanMaxx update available. Run planmaxx update to install it.</notice>`) {
 		t.Fatalf("expected agent-facing update notice, got %q", output)
 	}
 }
@@ -365,8 +366,11 @@ func TestReviewServesHTMLFormatAndWritesHTMLHandoff(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("timed out waiting for HTML review")
 	}
-	if !strings.Contains(stdout.String(), "```html\n"+source+"```") {
-		t.Fatalf("expected exact HTML handoff, got %q", stdout.String())
+	var handoff struct {
+		Plan string `xml:"planmaxx_review>annotated_plan"`
+	}
+	if err := xml.Unmarshal([]byte(stdout.String()), &handoff); err != nil || handoff.Plan != source {
+		t.Fatalf("expected exact HTML handoff, got %q, err %v", handoff.Plan, err)
 	}
 	autosave := loadReviewBundle(t, path)
 	if autosave.Session.PlanFormat != "html" || autosave.Document.PlanFormat != "html" {

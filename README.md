@@ -6,7 +6,7 @@
 
 <p align="center"><strong>Review and refine coding-agent plans before implementation.</strong></p>
 
-PlanMaxx is a local review UI for Markdown and HTML plans. It supports anchored
+PlanMaxx is a local editor and review UI for HTML and Markdown plans. It supports anchored
 comments, private notes and side questions, revision history, iteration, and an
 approved handoff back to the agent.
 
@@ -152,8 +152,18 @@ and [Grok Build skill documentation](https://docs.x.ai/build/features/skills-plu
 
 ## Quick Start
 
-Ask your agent to use PlanMaxx, or tell the agent to "use planmaxx". For an
-existing plan, run:
+For an agent-led review, tell the agent to "use planmaxx" and name the plan.
+
+Create a self-contained HTML plan with sections for the goal, steps,
+verification and fallback. The starter never replaces an existing file.
+
+```bash
+planmaxx init --title "Regional rollout"
+planmaxx review plan.html
+```
+
+Use `planmaxx init plan.md` for a Markdown starter. To work with an existing
+file, open it directly.
 
 ```bash
 planmaxx review path/to/plan.md
@@ -168,16 +178,38 @@ PlanMaxx opens a local browser and waits for one outcome:
 - **Orphan cleanup** stops the process after no review tab has been connected
   for one hour.
 
-The approved handoff is always printed to stdout. On finalization, PlanMaxx
+The approved handoff is one versioned `planmaxx_handoff` XML document on
+stdout. Scripts that parsed the older Markdown handoff should read the XML
+instead. See [agent context](docs/agent-integrations.md#agent-context-format)
+for the request and response formats. On finalization, PlanMaxx
 writes the finalized plan back to its source file by default. Pass
 `--save-to-file <path>` to write only the finalized plan content to a different
-file instead; the handoff prompt is never written there. No plan file is
+file. Only the approved source goes into that file. No plan file is
 written on cancel or orphan cleanup. Orphaned progress remains in the active
 review bundle and is restored on the next run. Use
 `--orphan-timeout <duration>` to change the one-hour delay, or
 `--orphan-timeout 0` to disable automatic cleanup.
 
+## Editing a plan
+
+Choose **Edit** in a live review. In **Visual**, click text to edit it directly
+in an HTML document, or click a rendered Markdown block to edit that block.
+**Split** shows the visual document and original source together. Use **Source**
+for structural changes, styles, embedded diagrams, or multiline markup.
+The source toolbar formats a selection as bold, italic, or inline code.
+
+**Save revision** (Ctrl+S or ⌘S) records a draft in the review bundle and
+opens its diff. Comments follow matching text. If their target can no longer
+be located, they are flagged for attention. Use Revisions to compare or
+restore an older draft. Finalize writes the approved source to disk.
+
+Existing plans retain their format. PlanMaxx renders Markdown as HTML for
+reading and preserves the Markdown source. In HTML, visual edits replace just
+the affected text nodes. The isolated preview never becomes the saved file.
+
 ## Screenshots
+
+![HTML visual editor and original source side by side](docs/screenshots/plan-editor.png)
 
 In-place review keeps the proposed diff and its dedicated review thread in one
 reading flow.
@@ -196,7 +228,7 @@ handoff preview makes the final agent context inspectable before approval.
 
 | Action | How |
 | --- | --- |
-| Find text | Press `Ctrl+K` or `⌘K`. Enter advances, Shift+Enter goes back, and Escape closes Find. Switch HTML plans to Source first. |
+| Find text | Press `Ctrl+K` or `⌘K`. Enter advances, Shift+Enter goes back, and Escape closes Find. Find works in both HTML Preview and Source. |
 | Find feedback | Press `Ctrl+Shift+K` or `⌘Shift+K` to focus the comment filter. |
 | Follow a discussion | Use `Alt+↓` and `Alt+↑` to move between comments or changes in the review queue. |
 | Jump to a section | Filter the outline by heading or show only sections with active comments. Press Enter to jump to the first result. |

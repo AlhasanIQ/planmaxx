@@ -858,7 +858,7 @@ export const ReviewDocument = memo(function ReviewDocument({
       ) : null}
       {showHTMLPreview ? (
         <div className="html-preview-notice">
-          Select rendered text or click an element to review it. The plan stays network-blocked in an isolated sandbox; proposed changes open in Source.
+          Select text or click an element to comment. Use Edit to change the plan. Scripts and remote content stay blocked.
         </div>
       ) : null}
       <div className="plan-body py-2">
