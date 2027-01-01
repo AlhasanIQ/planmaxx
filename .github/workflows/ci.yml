@@ -110,9 +110,18 @@ jobs:
       - name: Go tests for Windows-supported packages
         shell: pwsh
         run: |
+          # Avoid launching Git for Windows through cmd/git.exe on every
+          # bundle operation. Keep the normal PATH for other runner layouts.
+          $gitBin = Join-Path $env:ProgramFiles 'Git\mingw64\bin'
+          if (Test-Path "$gitBin\git.exe") {
+            $env:PATH = "$gitBin;$env:PATH"
+          }
+          git --version
           $packages = go list ./... | Where-Object { $_ -notmatch '/internal/(e2e|grokbuild)$' }
           if ($LASTEXITCODE -ne 0) { throw 'go list failed' }
-          go test $packages
+          # Keep compiled objects cached, but execute the native checks on
+          # every run without replaying the previous test file-access logs.
+          go test -count=1 $packages
           if ($LASTEXITCODE -ne 0) { throw 'Windows Go tests failed' }
 
       - name: Windows review and Codex app-server lifecycle
