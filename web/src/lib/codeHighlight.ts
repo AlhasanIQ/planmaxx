@@ -122,3 +122,11 @@ export async function highlightHTMLSource(
   }
   return highlighted;
 }
+
+export async function highlightSnippet(source: string, language: string, theme: "light" | "dark") {
+  const lang = language === "svg" ? "html" : language;
+  const result = (await highlighter).codeToTokens(source, {
+    lang, theme: theme === "dark" ? "github-dark" : "github-light",
+  });
+  return result.tokens;
+}

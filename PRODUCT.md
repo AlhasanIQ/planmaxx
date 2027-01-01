@@ -4,6 +4,27 @@ PlanMaxx is a local, blocking review boundary between an agent-written plan and
 implementation. The plan file and the local review bundle remain authoritative;
 an agent provider is optional.
 
+## Comparing evidence across revisions
+
+A review can span a product decision, its supporting data and the implementation.
+A reviewer should be able to inspect a point on a phone, check the proposed
+geometry from one angle, and flag the relevant code without opening a second
+tab or converting the document.
+
+- The inspector derives each view from the current source or the two immutable
+  snapshots already used by the diff. Only the selected view mounts. Switching
+  documents or closing the dialog releases its canvas, frame and listeners.
+- A unique HTML identifier or a unique language and title pairs the same
+  content across revisions. Ambiguous, removed and newly added blocks appear
+  separately. Chart comparisons also require unambiguous labels.
+- A comment records a source anchor and the selected values or camera settings.
+  These observations describe the view at the time of the comment. Later changes
+  never rewrite them. If the source can no longer be located, the existing
+  detached feedback workflow applies.
+- Renderers interpret bounded data locally. Authors never supply executable
+  viewer code. The original HTML or Markdown remains the editable document,
+  and the normal review channel carries approved feedback to the agent.
+
 ## Review lifetime
 
 - A review remains alive while at least one browser tab is connected.

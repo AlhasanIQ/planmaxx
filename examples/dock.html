@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dock 02 · Prototype review</title>
+<style>
+body { max-width: 48rem; margin: auto; padding: 5%; font: 17px/1.55 system-ui; color: #203432; background: #f4f5ee }
+header { border-top: 3px solid; padding-top: 12px }
+small { color: #087567; letter-spacing: .12em; font-weight: bold }
+h1 { font-size: clamp(2rem,7vw,3.8rem); letter-spacing: -.05em; line-height: 1.05; margin: 24px 0 }
+h2 { font-size: 1.15rem; margin: 0 }
+section { background: white; padding: 5%; margin: 1rem 0; border-radius: 18px }
+summary { cursor: pointer; color: #087567; font-weight: 600 }
+pre { padding: 16px; overflow: auto; background: #eff3ef; font-size: .85rem }
+svg { display: block; width: 100%; max-width: 38rem; margin: auto }
+</style>
+</head>
+<body>
+<header>
+<small>DOCK 02 &nbsp; / &nbsp; PROTOTYPE REVIEW</small>
+<h1>One hand, even in a case.</h1>
+<p>Can we cut the first batch? A courier should be able to seat a phone without looking, hear a single confirmation and lift it out with one hand.</p>
+</header>
+<section>
+<h2>01 &nbsp; Measure the tradeoff</h2>
+<p>Simulated first-attempt success, in percent. Our target is 95% with a case. Inspect the chart and flag the smallest opening that meets it.</p>
+<details><summary>Bench data</summary>
+<pre id="fit" data-language="csv" aria-label="Docking success (%)">Opening,Bare phone,In case
+10 mm,86,54
+11 mm,94,68
+12 mm,97,80
+13 mm,98,91
+14 mm,98,96
+15 mm,99,97</pre>
+</details>
+</section>
+<section>
+<h2>02 &nbsp; Check the lip</h2>
+<p>We drew the 13 mm option. Compare it with your choice. Orbit the model to see if the cable cutout is wide enough for a right-angle plug.</p>
+<svg id="section" aria-label="Side section" viewBox="0 0 400 190" xmlns="http://www.w3.org/2000/svg">
+<rect width="400" height="190" rx="12" fill="#eff3ef"/>
+<path d="M80 166V138H127L98 28H124L155 138H220V107H244V138H320V166Z" fill="#107865"/>
+<path d="M156 106V82M219 106V82M156 90H219" stroke="#203432" stroke-width="2"/>
+<text x="188" y="72" text-anchor="middle" font-size="16" fill="#203432">13 mm</text>
+</svg>
+<details><summary>Geometry in millimeters</summary>
+<pre id="dock" data-language="obj" aria-label="Split charging cradle"># base
+v -38 0 -23
+v 38 0 -23
+v 38 5 -23
+v -38 5 -23
+v -38 0 23
+v 38 0 23
+v 38 5 23
+v -38 5 23
+f 4 3 2 1
+f 5 6 7 8
+f 1 2 6 5
+f 2 3 7 6
+f 3 4 8 7
+f 4 1 5 8
+v -35 5 -13
+v 35 5 -13
+v 35 54 -26
+v -35 54 -26
+v -35 5 -8
+v 35 5 -8
+v 35 54 -21
+v -35 54 -21
+f 12 11 10 9
+f 13 14 15 16
+f 9 10 14 13
+f 10 11 15 14
+f 11 12 16 15
+f 12 9 13 16
+v -35 5 5
+v -8 5 5
+v -8 12 5
+v -35 12 5
+v -35 5 10
+v -8 5 10
+v -8 12 10
+v -35 12 10
+f 20 19 18 17
+f 21 22 23 24
+f 17 18 22 21
+f 18 19 23 22
+f 19 20 24 23
+f 20 17 21 24
+v 8 5 5
+v 35 5 5
+v 35 12 5
+v 8 12 5
+v 8 5 10
+v 35 5 10
+v 35 12 10
+v 8 12 10
+f 28 27 26 25
+f 29 30 31 32
+f 25 26 30 29
+f 26 27 31 30
+f 27 28 32 31
+f 28 25 29 32
+</pre>
+</details>
+</section>
+<section>
+<h2>03 &nbsp; Confirm once</h2>
+<p>The contact sensor can bounce for 80 ms. Which lines could trigger a second confirmation? Select them and suggest a change.</p>
+<pre id="detect" data-language="ts" aria-label="Contact handler">let seated = false;
+function onContact(active: boolean) {
+  if (active &amp;&amp; !seated) playTone();
+  seated = active;
+}</pre>
+</section>
+</body>
+</html>

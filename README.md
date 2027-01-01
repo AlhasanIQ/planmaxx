@@ -207,6 +207,66 @@ Existing plans retain their format. PlanMaxx renders Markdown as HTML for
 reading and preserves the Markdown source. In HTML, visual edits replace just
 the affected text nodes. The isolated preview never becomes the saved file.
 
+## Review the decision behind a visual
+
+Try the [charging dock prototype](examples/dock.html) included in the release archive.
+
+```sh
+planmaxx review examples/dock.html
+```
+
+Choose **Inspect** and use the title menu to move between the full document,
+the bench data, the drawing, the 3D model and the contact handler. The example
+uses simulated measurements. Can a courier put a cased phone in the dock on
+the first try? Choose the smallest opening that meets the target and comment
+on that point. Orbit the model to check the cutout. Tap two line numbers to
+flag a range of code. Keep collecting feedback, then **View discussion**.
+
+After an edit or an agent proposal, choose **Compare previews**. Toggle
+**Before** and **After** or **Proposed**. The chart follows the selected
+category and shows changes for matching series. The model keeps the camera
+angle and zoom. Earlier versions are read-only. Public feedback goes through
+the same iteration and approval flow as other comments. Private notes stay
+out of the agent request.
+
+![Comparing the simulated docking success rate for a 14 mm opening](docs/screenshots/inspect-chart.png)
+
+### Authoring inspectable content
+
+Use inline SVG or a labeled `pre` element in HTML. Set a stable, unique
+`id` to keep a block paired when it moves or its caption changes.
+
+```html
+<pre id="fit" data-language="csv" aria-label="Docking success (%)">Opening,Bare phone,In case
+13 mm,98,91
+14 mm,98,96</pre>
+```
+
+Markdown fences accept a language followed by a unique caption.
+A heading supplies the title when the caption is omitted.
+
+~~~~md
+```csv Docking success (%)
+Opening,Bare phone,In case
+13 mm,98,91
+14 mm,98,96
+```
+~~~~
+
+| Language | Review surface |
+| --- | --- |
+| `csv` | Line chart with a category column followed by numeric series, plus a data table |
+| `chart` or `chartjs` | JSON with `type` set to `line` or `bar`, a `data.labels` array of strings and `data.datasets` containing `label` and numeric `data` arrays |
+| `obj` | Shaded or wireframe geometry from Wavefront vertex and face records |
+| `svg` or `html` | Sandboxed preview with source selection |
+| Other languages | Line ranges, wrapping and highlighting where available |
+
+Charts support up to 200 categories and eight series. The 3D viewer reads
+up to four million characters, 30,000 vertices and 10,000 faces with up to
+64 vertices per face. It ignores materials and textures. Dense scenes can
+fall back to wireframe. The original source stays available even when a
+preview cannot be drawn. Document scripts and remote resources stay blocked.
+
 ## Screenshots
 
 ![HTML visual editor and original source side by side](docs/screenshots/plan-editor.png)

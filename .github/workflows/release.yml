@@ -188,6 +188,8 @@ jobs:
           CGO_ENABLED=0 GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} \
             go build -ldflags="$ldflags" -o "package/${bin_name}" ./cmd/planmaxx
           cp README.md LICENSE SKILL.md package/
+          mkdir package/examples
+          cp examples/dock.html package/examples/
           tar \
             --sort=name \
             --mtime='UTC 1970-01-01' \
@@ -238,7 +240,7 @@ jobs:
             esac
             archive_contents="$(tar -tzf "$archive")"
             grep -Fx "$executable" <<<"$archive_contents" >/dev/null
-            for file in ./README.md ./LICENSE ./SKILL.md; do
+            for file in ./README.md ./LICENSE ./SKILL.md ./examples/dock.html; do
               grep -Fx "$file" <<<"$archive_contents" >/dev/null
             done
           done

@@ -1,0 +1,87 @@
+.mesh-view {
+  height: 100%;
+  width: 100%;
+  min-block-size: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  overflow: hidden;
+  border-radius: inherit;
+  background: var(--color-surface-elevated);
+}
+
+.mesh-view-stage {
+  position: relative;
+  min-inline-size: 0;
+  min-block-size: 0;
+  background-color: var(--color-surface-muted);
+  background-image:
+    radial-gradient(ellipse at center, color-mix(in srgb, var(--color-accent) 13%, transparent), transparent 72%),
+    radial-gradient(circle, var(--color-border-strong) 1px, transparent 1px);
+  background-size: auto, 22px 22px;
+}
+
+.mesh-view-stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+
+.mesh-view-stage canvas:active { cursor: grabbing; }
+.mesh-view-stage canvas:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -3px; }
+
+.mesh-view-caption {
+  position: absolute;
+  inset: .65rem auto auto .65rem;
+  display: flex;
+  align-items: center;
+  gap: .42rem;
+  padding: .25rem .55rem;
+  border: 1px solid var(--color-border);
+  border-radius: .4rem;
+  background: var(--color-surface-elevated);
+  color: var(--color-foreground-muted);
+  font-size: .75rem;
+  pointer-events: none;
+}
+
+.mesh-view-empty {
+  position: absolute;
+  inset: 50% .75rem auto;
+  transform: translateY(-50%);
+  text-align: center;
+  color: var(--color-foreground-muted);
+  font-size: .875rem;
+  pointer-events: none;
+}
+
+.mesh-view-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .35rem;
+  padding: .5rem;
+  border-block-start: 1px solid var(--color-border);
+}
+
+.mesh-view-controls .btn {
+  min-inline-size: 2.25rem;
+  min-block-size: 2.25rem;
+  padding-inline: .5rem;
+}
+
+.mesh-view-controls .btn[aria-pressed="true"] {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+}
+
+.mesh-view-zoom {
+  min-inline-size: 3em;
+  text-align: center;
+  color: var(--color-foreground-muted);
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.mesh-view-controls .btn[aria-pressed] { margin-inline-start: auto }

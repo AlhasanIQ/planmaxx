@@ -791,6 +791,7 @@ function ReviewScreen({ controller }: { controller: ReviewController }) {
             }} />
         )}
         <Plan
+          currentRevisionId={session.currentRevisionId}
           plan={session.plan}
           planFormat={session.planFormat}
           theme={theme.resolved}

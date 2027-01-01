@@ -1,7 +1,8 @@
 import "./document.css";
+import "./inspector.css";
 import { CodeBlockControls } from "./CodeBlockControls";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Code2, Columns2, Eye, GitCompareArrows, ListTree, Loader2, MessageSquarePlus, Search, Sparkles } from "lucide-react";
+import { lazy, Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Scan, AlertTriangle, Code2, Columns2, Eye, GitCompareArrows, ListTree, Loader2, MessageSquarePlus, Search, Sparkles } from "lucide-react";
 import { renderPlanLines, renderSourceLines } from "../lib/markdown";
 import { htmlPreviewAnnotation, htmlPreviewDocument, sourceOffsetsForAnchor, type HTMLPreviewAnnotation } from "../lib/htmlPreview";
 import { positionHTMLPreviewComments } from "../lib/htmlPreviewLayout";
@@ -21,9 +22,12 @@ import { ReviewNavigator } from "./ReviewNavigator";
 import { DocumentOutline } from "./DocumentOutline";
 import { DraftBoundaryHandles, draftFromSelection, restoreNativeSelection, selectedTextForAnchorInArticle, usePlanHighlights } from "./SelectionLayer";
 
+const Inspector = lazy(() => import("./Inspector"));
+
 export type { CommentView } from "./CommentLayer";
 
 interface PlanProps {
+  currentRevisionId: string;
   plan: string;
   planFormat: PlanFormat;
   theme: "light" | "dark";
@@ -99,6 +103,7 @@ interface HTMLPreviewLayout {
 }
 
 export const ReviewDocument = memo(function ReviewDocument({
+  currentRevisionId,
   plan,
   planFormat,
   theme,
@@ -242,6 +247,7 @@ export const ReviewDocument = memo(function ReviewDocument({
   const highlightSource = activeChange ? snapshotRenderText(activeChange.before) : plan;
   const hasCode = useMemo(() => highlightLines.some((line) => line.codeLanguage !== undefined), [highlightLines]);
   const highlightedCode = useHighlightedCode(highlightSource, planFormat, theme, !showHTMLPreview && (planFormat === "html" || hasCode));
+  const [inspecting, setInspecting] = useState<number | null>(null);
   const [unwrappedCode, setUnwrappedCode] = useState<ReadonlySet<number>>(() => new Set());
   const sideAnswersByThread = useMemo(() => groupSideAnswersByThread(sideAnswers), [sideAnswers]);
   const displayedThreads = useMemo(
@@ -708,14 +714,25 @@ export const ReviewDocument = memo(function ReviewDocument({
 
   return (
     <div className={`plan-with-comment-rail is-${commentView === "alongside" && (!showHTMLPreview || activeDisplayedThreads.length > 0) ? "alongside" : "inline"}${showHTMLPreview ? " has-html-preview" : ""}${reviewStops.length ? " has-review-navigation" : ""}`}>
+    {inspecting !== null && (
+      <Suspense fallback={<span role="status">Opening inspector…</span>}>
+        <Inspector currentRevisionId={currentRevisionId} source={plan} format={planFormat} change={activeChange} openingLine={inspecting}
+          theme={theme} disabled={disabled} onCreate={onCreateComment} onClose={() => setInspecting(null)} />
+      </Suspense>
+    )}
     <article
       ref={articleRef}
       className="plan-markdown relative overflow-hidden rounded-[var(--radius-card)] border border-border bg-surface-elevated shadow-[var(--shadow-soft)]"
       onPointerUp={handlePointerUp}
       onScrollCapture={syncDocumentScroll}
     >
-      <header className="plan-comment-toolbar">
+      <header className="plan-comment-toolbar" data-empty={!threads.length}>
         <div className="flex flex-wrap items-center gap-1.5">
+          {(hasCode || planFormat === "html" || activeChange) && (
+            <button type="button" className="btn btn-sm inspect-open" onClick={() => setInspecting(0)}>
+              <Scan size={15} /> {activeChange ? "Compare previews" : "Inspect"}
+            </button>
+          )}
           <span className="text-xs font-semibold text-foreground-muted">Comments</span>
           <button
             type="button"
@@ -743,7 +760,7 @@ export const ReviewDocument = memo(function ReviewDocument({
                 onClick={() => changeHTMLView("preview")}
                 aria-pressed={htmlView === "preview"}
                 disabled={Boolean(proposal || comparison)}
-                title={proposal || comparison ? "Preview is unavailable while showing source changes" : "Render the HTML plan safely"}
+                title={proposal || comparison ? "Choose Compare previews to see both versions" : "Render the HTML plan safely"}
               >
                 <Eye size={13} /> Preview
               </button>
@@ -916,6 +933,7 @@ export const ReviewDocument = memo(function ReviewDocument({
                       >
                         <InlineCommentComposer
                           draft={draft}
+                          visible={Boolean(htmlPreviewLayoutByID.get("draft")?.slot)}
                           spacerLines={0}
                           submitting={submittingDraft}
                           agentAction={draftAgentAction}
@@ -965,6 +983,7 @@ export const ReviewDocument = memo(function ReviewDocument({
                     language={line.codeLanguage}
                     text={line.codeText}
                     wrap={wrap}
+                    onInspect={() => setInspecting(line.codeStart!)}
                     onWrap={() => setUnwrappedCode((current) => {
                       const next = new Set(current);
                       const start = line.codeStart!;
@@ -1464,6 +1483,7 @@ function InlineCommentComposer({
   onSubmit,
   onAskSide,
   onIterate,
+  visible = true,
   proposalRefinement = false,
 }: {
   draft: CommentDraft;
@@ -1477,6 +1497,7 @@ function InlineCommentComposer({
   onSubmit: () => void;
   onAskSide: () => void;
   onIterate: () => void;
+  visible?: boolean;
   proposalRefinement?: boolean;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -1484,11 +1505,15 @@ function InlineCommentComposer({
   const isEditing = Boolean(draft.threadId);
 
   useEffect(() => {
+    // The preview bridge positions the composer asynchronously. A hidden
+    // textarea cannot take focus during the initial layout pass.
+    if (!visible) return;
     const frame = window.requestAnimationFrame(() => {
       textareaRef.current?.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
   }, [
+    visible,
     draft.anchor.endChar,
     draft.anchor.endLine,
     draft.anchor.startChar,

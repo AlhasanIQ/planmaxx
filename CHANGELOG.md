@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v0.12.0 - 2027-01-01
+
+- Inspect code, inline SVG, HTML, CSV charts, line and bar chart data, and Wavefront OBJ geometry in a single review session.
+- Compare rendered revisions and proposals. Keep a chart category or camera angle while switching versions.
+- Tap two line numbers to select a range. Chart values and 3D viewing angles travel with comments. Keep reviewing after each note.
+- Try the charging dock example in the release archive with `planmaxx review examples/dock.html`.
+- Keep the original source format and existing XML handoff. Authored scripts and remote resources remain blocked.
+
 ## v0.11.0 - 2027-01-01
 
 - Start with a self-contained HTML plan using `planmaxx init`. Pass a Markdown

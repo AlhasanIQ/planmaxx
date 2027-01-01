@@ -10,6 +10,7 @@ disable-model-invocation: true
   <guard>A mention in instructions, documentation, or a question about PlanMaxx is insufficient. Use the existing installation and current agent configuration.</guard>
   <review>
     <step>Use the existing plan file and preserve its format. If there is no plan file, use the format the user requested. Otherwise prefer a self-contained semantic HTML plan. Use headings for structure, tables or details where useful, and inline styles as needed. Keep scripts and external resources out of new plans.</step>
+    <visuals>For a visual decision, include inspectable data beside the reasoning. Use inline SVG or a pre element with data-language="csv", "chart", "obj", or a code language. Escape code as HTML text. In Markdown use a labeled fence. Keep each HTML id or fence caption unique and stable across revisions.</visuals>
     <command>planmaxx review PLAN_FILE</command>
     <step>Replace PLAN_FILE with one quoted path argument. Run from the current project directory. Codex associates the review with its active task when available.</step>
     <step>Run one review per plan in the foreground. Keep waiting on the same process handle until it exits. Reuse the active review URL and process.</step>

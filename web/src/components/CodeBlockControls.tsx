@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Copy, WrapText } from "lucide-react";
+import { Copy, Scan, WrapText } from "lucide-react";
 
-export function CodeBlockControls({ language, text, wrap, onWrap }: {
+export function CodeBlockControls({ language, text, wrap, onInspect, onWrap }: {
   language: string;
   text: string;
   wrap: boolean;
+  onInspect: () => void;
   onWrap: () => void;
 }) {
   const [status, setStatus] = useState<{ text: string; copied: boolean }>();
@@ -33,6 +34,9 @@ export function CodeBlockControls({ language, text, wrap, onWrap }: {
     <div className="plan-code-controls">
       <span>{language}</span>
       <span className="plan-code-status" role="status">{status?.text === text ? (status.copied ? "Copied" : "Copy the selected code manually") : ""}</span>
+      <button type="button" className="btn btn-sm btn-ghost inspect-open" onClick={onInspect}>
+        <Scan size={14} /> Inspect
+      </button>
       <button type="button" className="btn btn-sm btn-ghost" aria-label="Wrap code" aria-pressed={wrap} onClick={onWrap}>
         <WrapText size={14} /> Wrap
       </button>

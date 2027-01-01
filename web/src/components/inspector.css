@@ -1,0 +1,191 @@
+@import "./chart-view.css";
+@import "./mesh-view.css";
+
+.plan-comment-toolbar .inspect-open, .plan-code-controls .inspect-open {
+  color: var(--color-accent-strong);
+  border-color: color-mix(in srgb, currentColor 25%, transparent);
+}
+body:has(.inspector[open]) { overflow: hidden }
+.inspector::backdrop { background: rgb(8 22 20 / 55%) }
+.inspector[open] {
+  position: fixed;
+  inset: 0;
+  width: min(1080px, 96vw);
+  height: min(900px, 92dvh, var(--available-height));
+  max-width: none;
+  max-height: none;
+  display: grid;
+  grid-template: auto auto minmax(0,1fr) auto / minmax(0,1fr);
+  margin: auto;
+  padding: 0;
+  border-radius: 16px;
+  color: var(--color-foreground);
+  background: var(--color-surface-elevated);
+  box-shadow: 0 20px 80px #0004;
+  overflow: hidden;
+  font-size: 14px;
+}
+.inspect-header, .inspect-tools, .inspect-context, .inspect-actions, .inspect-code-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.inspect-header { padding: 14px 16px 10px }
+.inspect-title {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  padding-right: 22px;
+}
+.inspect-title small {
+  color: var(--color-accent-strong);
+  font-weight: 650;
+  font-size: 11px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.inspect-title strong {
+  display: block;
+  font-size: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inspect-title svg { position: absolute; top: 50%; right: 2px }
+.inspect-title select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.inspect-title:focus-within, .inspector button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+.inspector button { cursor: pointer; touch-action: manipulation }
+.inspector button:disabled { cursor: default; opacity: .45 }
+.inspector :is(.inspect-header,.inspect-tools,.inspect-actions,.inspect-code-tools) button:not(.btn) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 34px;
+  min-width: 34px;
+  padding-inline: 8px;
+  border-radius: 7px;
+  font-weight: 550;
+  font-size: 13px;
+}
+.inspector :is(.inspect-header,.inspect-tools,.inspect-actions,.inspect-code-tools) button:not(.btn):is([aria-pressed=true],:hover:not(:disabled)) {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+}
+.inspect-switch { display: flex; border: 1px solid var(--color-border); border-radius: 8px }
+.inspect-tools {
+  padding: 0 16px 10px;
+  color: var(--color-foreground-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.inspect-tools span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.inspect-mode, .inspect-wrap { margin-left: auto; border: 1px solid var(--color-border) }
+.inspect-stage {
+  min-height: 0;
+  overflow: hidden;
+  background: var(--color-surface-muted);
+  border-block: 1px solid var(--color-border);
+}
+.inspect-stage > iframe { display: block; width: 100%; height: 100%; border: 0 }
+.inspect-stage > .chart-view { height: 100%; border: 0; border-radius: 0; padding: 12px 4%; align-content: safe center; gap: clamp(10px,3dvh,28px) }
+.inspect-markdown {
+  margin: auto;
+  height: 100%;
+  max-width: 84ch;
+  overflow: auto;
+  padding: 18px clamp(16px,4vw,48px);
+  font-size: 16px;
+  line-height: 1.65;
+  background: var(--color-surface-elevated);
+  overflow-wrap: anywhere;
+}
+.inspect-code { height: 100%; display: flex; flex-direction: column }
+.inspect-code-tools { padding: 6px 12px }
+.inspect-list { flex: 1; overflow: auto; background: var(--color-surface-elevated); padding-block: 8px }
+.inspect-line { display: flex; width: max-content; min-width: 100%; font: 14px/1.65 var(--font-mono) }
+.inspect-line button {
+  position: sticky;
+  left: 0;
+  min-width: 6ch;
+  padding: 2px 8px;
+  flex-shrink: 0;
+  color: var(--color-foreground-muted);
+  background: var(--color-surface-muted);
+  text-align: right;
+  user-select: none;
+}
+.inspect-line button:is(:hover,[aria-pressed=true]) { background: var(--color-accent); color: var(--color-surface-elevated) }
+.inspect-line[data-selected=true] { background: var(--color-accent-soft) }
+.inspect-line code { padding: 2px 12px; white-space: pre; tab-size: 2; align-self: center }
+.inspect-list[data-wrap=true] .inspect-line { width: 100% }
+.inspect-list[data-wrap=true] code { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0 }
+.inspect-foot { padding: 12px 16px; overflow: auto; max-height: calc(var(--available-height) * .52) }
+.inspect-context { justify-content: space-between; font-size: 13px; color: var(--color-foreground-muted) }
+.inspect-context > div { overflow-wrap: anywhere; max-height: 4.5em; overflow: auto }
+.inspect-context strong { color: var(--color-accent-strong); margin-right: 4px }
+.inspect-foot textarea {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 8px;
+  margin-block: 10px;
+  padding: 10px;
+  resize: vertical;
+  outline-color: var(--color-accent);
+}
+.inspect-foot [role=alert] { color: var(--color-danger) }
+.inspect-actions { flex-wrap: wrap }
+.inspect-actions > :first-child { margin-right: auto }
+@media (max-width: 700px), (max-height: 520px) {
+  .inspector[open] {
+    top: var(--viewport-top,0);
+    margin: 0;
+    height: var(--available-height,100dvh);
+    width: 100%;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    border-radius: 0;
+  }
+  .inspect-header, .inspect-foot { padding: 8px 10px }
+  .inspect-tools { padding: 0 10px 6px }
+  .inspect-actions, .inspect-tools { gap: 4px }
+  .inspect-title strong { font-size: 16px }
+  .inspector button, .inspector .btn, .inspector :is(.inspect-header,.inspect-tools,.inspect-actions,.inspect-code-tools) button:not(.btn) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .inspector .btn, .inspector :is(.inspect-tools,.inspect-actions) button:not(.btn) { padding-inline: 7px; font-size: 13px }
+  .inspector :is(textarea,select), .plan-comment-toolbar #thread-filter, .plan-markdown textarea { font-size: 16px }
+  .plan-markdown :is(.plan-comment-toolbar, .plan-code-controls) .btn { min-height: 40px; padding-inline: 6px }
+  .plan-code-controls { padding-inline: 4px }
+  .inspect-list .inspect-line button { min-width: 5ch }
+  .inspect-foot textarea { height: clamp(60px,20dvh,94px); margin-block: 5px }
+}
+.inspect-saved {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-radius: 8px;
+  margin-top: 6px;
+  font-weight: 550;
+  color: var(--color-accent-strong);
+  background: var(--color-accent-soft);
+}
+.inspect-saved button { text-decoration: underline; text-underline-offset: 3px }
+@media (max-width: 700px) {
+  .plan-comment-toolbar[data-empty=true] > label,
+  .plan-comment-toolbar[data-empty=true]:has(.html-view-toggle) > div > :is(span:first-of-type,button[aria-pressed]) { display: none }
+  .plan-comment-toolbar .html-view-toggle { margin-left: 0; padding-left: 4px }
+  .chart-view-tick { font-size: 13px }
+}
