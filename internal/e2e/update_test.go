@@ -102,6 +102,7 @@ func (f *updateReleaseFixture) serveHTTP(w http.ResponseWriter, r *http.Request)
 }
 
 func TestUpdateCommandEndToEnd(t *testing.T) {
+	t.Parallel()
 	fixture := newUpdateReleaseFixture(t)
 	built := buildPlanMaxxForUpdateE2E(t, updateTestVersion, fixture.server.URL+"/latest")
 
@@ -246,6 +247,7 @@ func TestUpdateCommandEndToEnd(t *testing.T) {
 }
 
 func TestUpdateCommandRejectsDevelopmentBuildEndToEnd(t *testing.T) {
+	t.Parallel()
 	fixture := newUpdateReleaseFixture(t)
 	built := buildPlanMaxxForUpdateE2E(t, "dev", fixture.server.URL+"/latest")
 	fixture.set(updateReleaseScenario{latest: "v1.1.0"})
@@ -261,6 +263,7 @@ func TestUpdateCommandRejectsDevelopmentBuildEndToEnd(t *testing.T) {
 }
 
 func TestInstallScriptInstallsNativeGrokSkillEndToEnd(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("install.sh requires a Unix-like shell")
 	}
@@ -347,6 +350,7 @@ func TestInstallScriptInstallsNativeGrokSkillEndToEnd(t *testing.T) {
 }
 
 func TestInstallScriptRejectsInvalidSkillOptionsBeforeWriting(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("install.sh requires a Unix-like shell")
 	}
@@ -372,6 +376,7 @@ func TestInstallScriptRejectsInvalidSkillOptionsBeforeWriting(t *testing.T) {
 }
 
 func TestReviewUpdateCheckEndToEnd(t *testing.T) {
+	t.Parallel()
 	fixture := newUpdateReleaseFixture(t)
 	built := buildPlanMaxxForUpdateE2E(t, updateTestVersion, fixture.server.URL+"/latest")
 	validRelease := updateReleaseScenario{latest: "v1.1.0", archive: updateReleaseArchive(t, "planmaxx", []byte("unused"))}
@@ -502,19 +507,7 @@ func startBuiltReviewForUpdateE2E(t *testing.T, executable string, env map[strin
 		t.Fatal(err)
 	}
 	review := &reviewProcess{stdout: stdout, stderr: stderr, done: make(chan error, 1), cancel: cancel}
-	go func() { review.done <- cmd.Wait() }()
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case <-review.done:
-		case <-time.After(2 * time.Second):
-			if cmd.Process != nil {
-				_ = cmd.Process.Kill()
-			}
-		}
-	})
-	review.url = waitForReviewURL(t, stderr)
-	return review
+	return awaitReview(t, review, cmd)
 }
 
 func releaseArchiveName(version string) string {

@@ -49,6 +49,7 @@ type reviewProcess struct {
 }
 
 func TestFinalizeSimplePlanWritesHandoff(t *testing.T) {
+	t.Parallel()
 	review := startReview(t, realisticPlan("Feature rollout"), nil)
 	health := getHealth(t, review.url)
 	if health.Status != "active" || health.SessionID != "session-1" {
@@ -68,6 +69,7 @@ func TestFinalizeSimplePlanWritesHandoff(t *testing.T) {
 }
 
 func TestStandaloneManualReviewNeedsNoAgent(t *testing.T) {
+	t.Parallel()
 	review := startReviewWithArgs(
 		t,
 		realisticPlan("Standalone manual review"),
@@ -116,6 +118,7 @@ func TestStandaloneManualReviewNeedsNoAgent(t *testing.T) {
 }
 
 func TestCancelReviewExitsNonZeroWithoutHandoff(t *testing.T) {
+	t.Parallel()
 	review := startReview(t, realisticPlan("Cancel path"), nil)
 
 	postJSON(t, review.url+"/api/cancel", `{}`, http.StatusOK)
@@ -129,6 +132,7 @@ func TestCancelReviewExitsNonZeroWithoutHandoff(t *testing.T) {
 }
 
 func TestBrowserPresenceKeepsReviewAliveThenOrphanCleanupStopsIt(t *testing.T) {
+	t.Parallel()
 	const timeout = time.Second
 	plan := realisticPlan("Browser presence")
 	review := startReviewWithArgs(t, plan, []string{
@@ -183,6 +187,7 @@ func TestBrowserPresenceKeepsReviewAliveThenOrphanCleanupStopsIt(t *testing.T) {
 }
 
 func TestThreadRepliesBecomeReviewerDecisions(t *testing.T) {
+	t.Parallel()
 	review := startReview(t, realisticPlan("Reply decisions"), nil)
 	thread := createThread(t, review.url, 3, 3, "Clarify rollout order.")
 	postJSON(t, review.url+"/api/threads/"+thread.ID+"/reply", `{"body":"Ship CLI before UI polish."}`, http.StatusOK)
@@ -198,6 +203,7 @@ func TestThreadRepliesBecomeReviewerDecisions(t *testing.T) {
 }
 
 func TestAgentProposalApplyAndRestoreUseDurableRevisionHistory(t *testing.T) {
+	t.Parallel()
 	fake := installFakeCodex(t, `<planmaxx_proposal version="1" revision="{{REVISION}}"><summary>Clarified the first step.</summary><replacement target="lines"><expected>1. Verify the CLI contract and localhost server behavior.</expected><content>1. Verify the CLI contract, localhost server behavior, and recovery path.</content></replacement></planmaxx_proposal>`)
 	review := startReview(t, realisticPlan("Revision history"), map[string]string{
 		"PATH":            fake.pathEnv,
@@ -227,6 +233,7 @@ func TestAgentProposalApplyAndRestoreUseDurableRevisionHistory(t *testing.T) {
 }
 
 func TestFinalizeWritesAppliedPlanToSourceByDefault(t *testing.T) {
+	t.Parallel()
 	fake := installFakeCodex(t, `<planmaxx_proposal version="1" revision="{{REVISION}}"><summary>Clarified the first step.</summary><replacement target="lines"><expected>1. Verify the CLI contract and localhost server behavior.</expected><content>1. Verify the CLI contract, localhost server behavior, and recovery path.</content></replacement></planmaxx_proposal>`)
 	review := startReview(t, realisticPlan("Save source plan"), map[string]string{
 		"PATH":            fake.pathEnv,
@@ -256,6 +263,7 @@ func TestFinalizeWritesAppliedPlanToSourceByDefault(t *testing.T) {
 }
 
 func TestMoveAndReanchorPersistUntilFinalize(t *testing.T) {
+	t.Parallel()
 	review := startReview(t, realisticPlan("Move reanchor"), nil)
 	thread := createThread(t, review.url, 3, 3, "Move me.")
 
@@ -276,6 +284,7 @@ func TestMoveAndReanchorPersistUntilFinalize(t *testing.T) {
 }
 
 func TestAppServerSideQuestionCanBePromotedIntoHandoff(t *testing.T) {
+	t.Parallel()
 	fake := installFakeCodex(t, "App-server answer from original context.")
 	review := startReview(t, realisticPlan("App-server side question"), map[string]string{
 		"PATH":            fake.pathEnv,
@@ -302,6 +311,7 @@ func TestAppServerSideQuestionCanBePromotedIntoHandoff(t *testing.T) {
 }
 
 func TestClaudeCodeSkillInvocationUsesExactActiveSessionFork(t *testing.T) {
+	t.Parallel()
 	const sessionID = "6211ea92-c582-4a27-b067-8ed5ba92348d"
 	fake := installFakeClaude(t, "Claude answer from the active session.")
 	review := startReviewWithArgs(t, realisticPlan("Claude side question"), []string{
@@ -328,6 +338,7 @@ func TestClaudeCodeSkillInvocationUsesExactActiveSessionFork(t *testing.T) {
 }
 
 func TestGrokBuildSkillInvocationUsesExactActiveSessionFork(t *testing.T) {
+	t.Parallel()
 	const sessionID = "019c0f29-e4f8-7c7b-bb88-b3f7a68e605d"
 	fake := installFakeGrok(t, "Grok answer from the active session.")
 	sourceGrokHome := installFakeGrokSession(t, sessionID, "The source conversation context.")
@@ -388,6 +399,7 @@ func TestGrokBuildSkillInvocationUsesExactActiveSessionFork(t *testing.T) {
 }
 
 func TestGrokBuildSectionAndWholeReviewIterationParseAndApply(t *testing.T) {
+	t.Parallel()
 	const sessionID = "019c0f29-e4f8-7c7b-bb88-b3f7a68e605d"
 	fake := installFakeGrok(t, `<planmaxx_proposal version="1" revision="{{REVISION}}"><summary>Added recovery.</summary><replacement target="lines"><expected>1. Verify the CLI contract and localhost server behavior.</expected><content>1. Verify the CLI contract, localhost server behavior, and recovery path.</content></replacement></planmaxx_proposal>`)
 	sourceGrokHome := installFakeGrokSession(t, sessionID, "The source conversation context.")
@@ -445,6 +457,7 @@ func TestGrokBuildSectionAndWholeReviewIterationParseAndApply(t *testing.T) {
 }
 
 func TestUnpromotedSideAnswerStaysOutOfHandoff(t *testing.T) {
+	t.Parallel()
 	fake := installFakeCodex(t, "Temporary answer.")
 	review := startReview(t, realisticPlan("Unpromote side answer"), map[string]string{
 		"PATH":            fake.pathEnv,
@@ -468,6 +481,7 @@ func TestUnpromotedSideAnswerStaysOutOfHandoff(t *testing.T) {
 }
 
 func TestSideQuestionUnavailableWithoutOriginalThreadContext(t *testing.T) {
+	t.Parallel()
 	fake := installFakeCodex(t, "This should not run.")
 	review := startReview(t, realisticPlan("No original thread"), map[string]string{
 		"PATH":            fake.pathEnv,
@@ -490,6 +504,7 @@ func TestSideQuestionUnavailableWithoutOriginalThreadContext(t *testing.T) {
 }
 
 func TestSideQuestionTimeoutBoundsSlowAppServer(t *testing.T) {
+	t.Parallel()
 	fake := installSlowFakeCodex(t)
 	review := startReviewWithArgs(t, realisticPlan("Side question timeout"), []string{"--side-question-timeout", "50ms"}, map[string]string{
 		"PATH":            fake.pathEnv,
@@ -509,6 +524,7 @@ func TestSideQuestionTimeoutBoundsSlowAppServer(t *testing.T) {
 }
 
 func TestSaveToFileWritesPlanContent(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	savedPlanPath := filepath.Join(dir, "saved-plan.md")
 	plan := realisticPlan("Save to file")
@@ -529,6 +545,7 @@ func TestSaveToFileWritesPlanContent(t *testing.T) {
 }
 
 func TestReviewUIServesThreadFilter(t *testing.T) {
+	t.Parallel()
 	review := startReview(t, realisticPlan("Thread filter"), nil)
 
 	res, err := http.Get(review.url)
@@ -584,6 +601,7 @@ func TestLiveAppServerSideQuestionWhenAvailable(t *testing.T) {
 }
 
 func TestMissingThreadSideQuestionDoesNotCreateOrphanAnswer(t *testing.T) {
+	t.Parallel()
 	review := startReview(t, realisticPlan("Missing thread"), nil)
 
 	postJSON(t, review.url+"/api/side-questions", `{"threadID":"thread-missing","question":"Why?","planExcerpt":"# Plan"}`, http.StatusNotFound)
@@ -597,6 +615,7 @@ func TestMissingThreadSideQuestionDoesNotCreateOrphanAnswer(t *testing.T) {
 }
 
 func TestDeleteMistakenThreadExcludesItFromDigest(t *testing.T) {
+	t.Parallel()
 	review := startReview(t, realisticPlan("Delete mistaken thread"), nil)
 	mistake := createThread(t, review.url, 3, 3, "Remove this mistaken comment.")
 	keep := createThread(t, review.url, 4, 4, "Keep this decision.")
@@ -619,6 +638,7 @@ func TestDeleteMistakenThreadExcludesItFromDigest(t *testing.T) {
 }
 
 func TestMalformedJSONReturnsJSONErrors(t *testing.T) {
+	t.Parallel()
 	review := startReview(t, realisticPlan("Malformed JSON"), nil)
 
 	res := postRaw(t, review.url+"/api/threads", `{"anchor":{"startLine":1`, "application/json")
@@ -636,6 +656,7 @@ func TestMalformedJSONReturnsJSONErrors(t *testing.T) {
 }
 
 func TestPrintedReviewURLStillAllowsFinalize(t *testing.T) {
+	t.Parallel()
 	review := startReview(t, realisticPlan("Manual browser launch"), nil)
 
 	assertContains(t, review.stderr.String(), "PlanMaxx review URL: "+review.url)
@@ -645,6 +666,7 @@ func TestPrintedReviewURLStillAllowsFinalize(t *testing.T) {
 }
 
 func TestNoBrowserFlagSkipsOpenerAndFinalizes(t *testing.T) {
+	t.Parallel()
 	noOpen := installNoOpenPath(t)
 	review := startReviewWithArgs(t, realisticPlan("No browser"), []string{"--no-browser"}, map[string]string{"PATH": noOpen.pathEnv})
 
@@ -668,6 +690,7 @@ func TestFixedPortFlagUsesRequestedPort(t *testing.T) {
 }
 
 func TestParallelReviewsUseIsolatedPorts(t *testing.T) {
+	t.Parallel()
 	first := startReview(t, realisticPlan("Parallel A"), nil)
 	second := startReview(t, realisticPlan("Parallel B"), nil)
 	if first.url == second.url {
@@ -681,6 +704,34 @@ func TestParallelReviewsUseIsolatedPorts(t *testing.T) {
 	assertContains(t, first.stdout.String(), "First approved")
 	assertContains(t, second.stdout.String(), "Second approved")
 }
+
+// Each review still gets its own process, input directory and listener.
+var reviewBuildDir string
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if reviewBuildDir != "" {
+		os.RemoveAll(reviewBuildDir)
+	}
+	os.Exit(code)
+}
+
+var reviewBinary = sync.OnceValues(func() (string, error) {
+	dir, err := os.MkdirTemp("", "planmaxx-e2e-")
+	if err != nil {
+		return "", err
+	}
+	reviewBuildDir = dir
+	path := filepath.Join(dir, "planmaxx")
+	if runtime.GOOS == "windows" {
+		path += ".exe"
+	}
+	build := exec.Command("go", "build", "-o", path, "../../cmd/planmaxx")
+	if out, err := build.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("build planmaxx: %w\n%s", err, out)
+	}
+	return path, nil
+})
 
 func startReview(t *testing.T, plan string, env map[string]string) *reviewProcess {
 	t.Helper()
@@ -696,11 +747,15 @@ func startReviewWithArgs(t *testing.T, plan string, args []string, env map[strin
 	if err := os.WriteFile(planPath, []byte(plan), 0o600); err != nil {
 		t.Fatalf("write plan: %v", err)
 	}
+	binary, err := reviewBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-	commandArgs := []string{"run", "./cmd/planmaxx", "review", "--no-browser"}
+	commandArgs := []string{"review", "--no-browser"}
 	commandArgs = append(commandArgs, args...)
 	commandArgs = append(commandArgs, planPath)
-	cmd := exec.CommandContext(ctx, "go", commandArgs...)
+	cmd := exec.CommandContext(ctx, binary, commandArgs...)
 	cmd.Dir = root
 
 	cmd.Env = mergeEnv(map[string]string{
@@ -727,12 +782,17 @@ func startReviewWithArgs(t *testing.T, plan string, args []string, env map[strin
 		done:     make(chan error, 1),
 		cancel:   cancel,
 	}
+	return awaitReview(t, review, cmd)
+}
+
+func awaitReview(t *testing.T, review *reviewProcess, cmd *exec.Cmd) *reviewProcess {
+	t.Helper()
 	go func() {
 		review.done <- cmd.Wait()
 		close(review.done) // Cleanup must not wait again after the test consumed the result.
 	}()
 	t.Cleanup(func() {
-		cancel()
+		review.cancel()
 		select {
 		case <-review.done:
 		case <-time.After(2 * time.Second):
@@ -741,7 +801,7 @@ func startReviewWithArgs(t *testing.T, plan string, args []string, env map[strin
 			}
 		}
 	})
-	review.url = waitForReviewURL(t, stderr)
+	review.url = waitForReviewURL(t, review.stderr)
 	return review
 }
 

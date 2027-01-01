@@ -1,49 +1,47 @@
 import { chromium } from "../web/node_modules/playwright/index.mjs";
 
-const url = process.argv[2];
-const mode = process.argv[3] ?? "proposal";
-if (!url) throw new Error("usage: e2e-browser.mjs <review-url> [standalone|proposal|revision|states|html|markdown-workflows|edit-html|edit-markdown]");
+const args = process.argv.slice(2);
+if (args.length === 1) args.push("proposal");
+if (!args.length || args.length % 2) throw new Error("usage: e2e-browser.mjs <review-url> <mode> [...]");
+const scenarios = [];
+for (let i = 0; i < args.length; i += 2) scenarios.push({ url: args[i], mode: args[i + 1] });
 
 const browser = process.env.PM_TEST_DRIVER
   ? await chromium.connectOverCDP(process.env.PM_TEST_DRIVER)
   : await chromium.launch({ headless: true });
-const page = await browser.newPage({ colorScheme: "dark" });
-const consoleErrors = [];
-page.on("console", (message) => {
-  if (message.type() === "error") consoleErrors.push(message.text());
-});
-page.on("pageerror", (error) => consoleErrors.push(error.message));
 
-async function previewHoverState(page, locator) {
-  await page.evaluate(() => {
-    window.__planmaxxHoverEvents = [];
-  });
-  await locator.hover();
-  await waitForPageCondition("preview hover event", () => window.__planmaxxHoverEvents.length > 0);
-  return page.evaluate(() => window.__planmaxxHoverEvents.at(-1));
-}
-
-async function waitForPageCondition(label, pageFunction, arg, options) {
-  try {
-    await page.waitForFunction(pageFunction, arg, options);
-  } catch (error) {
-    throw new Error(`${label}: ${error}`);
+async function worker() {
+  // Go registers the two longest scenarios last. Start them first.
+  while (scenarios.length) {
+    const { url, mode } = scenarios.pop();
+    try {
+      const context = await browser.newContext({ colorScheme: "dark" });
+      try {
+        await runScenario(await context.newPage(), url, mode);
+      } finally {
+        await context.close();
+      }
+    } catch (error) {
+      console.error(`Browser regression failed (${mode})`, error);
+      process.exitCode = 1;
+    }
   }
-}
-
-async function waitForMeasurement(label, measure, predicate, timeout = 5_000) {
-  const deadline = Date.now() + timeout;
-  let latest;
-  while (Date.now() < deadline) {
-    latest = await measure();
-    if (predicate(latest)) return latest;
-    await page.waitForTimeout(25);
-  }
-  throw new Error(`${label}: timed out with ${JSON.stringify(latest)}`);
 }
 
 try {
-  await page.goto(url, { waitUntil: "networkidle" });
+  await Promise.all(Array.from({ length: Math.min(3, scenarios.length) }, worker));
+} finally {
+  await browser.close();
+}
+
+async function runScenario(page, url, mode) {
+  const consoleErrors = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+
+  await page.goto(url, { waitUntil: "domcontentloaded" });
   if (mode === "edit-html" || mode === "edit-markdown") {
     const getState = () => page.evaluate(async () => (await fetch("/api/state")).json());
     const original = await getState();
@@ -141,6 +139,7 @@ try {
     if (consoleErrors.length) throw new Error(`browser console errors:\n${consoleErrors.join("\n")}`);
   } else if (mode === "revision") {
     const revisionTrigger = page.getByRole("button", { name: "Revisions — current rev-2" });
+    await revisionTrigger.waitFor();
     if (await revisionTrigger.count() !== 1) {
       throw new Error("current revision is not exposed in the top bar");
     }
@@ -226,6 +225,34 @@ try {
     if (await page.getByRole("button", { name: "Create follow-up" }).count() !== 2) throw new Error("addressed feedback is missing follow-up action");
     if (consoleErrors.length) throw new Error(`browser console errors:\n${consoleErrors.join("\n")}`);
   } else if (mode === "html") {
+    async function previewHoverState(page, locator) {
+      await page.evaluate(() => {
+        window.__planmaxxHoverEvents = [];
+      });
+      await locator.hover();
+      await waitForPageCondition("preview hover event", () => window.__planmaxxHoverEvents.length > 0);
+      return page.evaluate(() => window.__planmaxxHoverEvents.at(-1));
+    }
+
+    async function waitForPageCondition(label, pageFunction, arg, options) {
+      try {
+        await page.waitForFunction(pageFunction, arg, options);
+      } catch (error) {
+        throw new Error(`${label}: ${error}`);
+      }
+    }
+
+    async function waitForMeasurement(label, measure, predicate, timeout = 5_000) {
+      const deadline = Date.now() + timeout;
+      let latest;
+      while (Date.now() < deadline) {
+        latest = await measure();
+        if (predicate(latest)) return latest;
+        await page.waitForTimeout(25);
+      }
+      throw new Error(`${label}: timed out with ${JSON.stringify(latest)}`);
+    }
+
     const preview = page.frameLocator(".html-plan-preview");
     await preview.getByRole("heading", { name: "Launch & rollback plan" }).waitFor();
     await preview.getByRole("table", { name: "Rollout gates" }).waitFor();
@@ -336,11 +363,11 @@ try {
       page.evaluate(() => window.scrollY),
     ]);
     await page.mouse.wheel(0, 120);
-    await waitForPageCondition("wheel forwarding into HTML Preview", (previous) => {
-      const frame = document.querySelector(".html-plan-preview");
-      return Boolean(frame && previous >= 0);
-    }, wheelBefore[0]);
-    await page.waitForTimeout(100);
+    await waitForMeasurement(
+      "wheel forwarding into HTML Preview",
+      () => preview.locator("body").evaluate(() => window.scrollY),
+      (scrollY) => scrollY > wheelBefore[0],
+    );
     const wheelAfter = await Promise.all([
       preview.locator("body").evaluate(() => window.scrollY),
       page.evaluate(() => window.scrollY),
@@ -563,7 +590,7 @@ try {
     await previewListItem.evaluate((item) => item.scrollIntoView({ block: "center" }));
     const listRailCard = page.locator(".html-preview-rail-comment").filter({ hasText: "Existing list comment" });
     await listRailCard.waitFor();
-    const alignedListComment = await Promise.all([
+    const measureListComment = () => Promise.all([
       previewListItem.evaluate((item) => {
         // The connector points to the annotated text, inside the line box.
         const range = document.createRange();
@@ -584,11 +611,12 @@ try {
         return { top: rect.top, bottom: rect.bottom };
       }),
     ]);
-    const renderedTargetY = alignedListComment[0].top;
-    const railTargetY = alignedListComment[1].top - alignedListComment[2].top + alignedListComment[1].anchorY;
-    if (Math.abs(railTargetY - renderedTargetY) > 3) {
-      throw new Error(`HTML alongside comment is not aligned with its rendered target: ${JSON.stringify(alignedListComment)}`);
-    }
+    const waitForListAlignment = () => waitForMeasurement(
+      "HTML alongside comment alignment after scrolling",
+      measureListComment,
+      ([target, card, frame]) => Math.abs(card.top - frame.top + card.anchorY - target.top) <= 3,
+    );
+    const alignedListComment = await waitForListAlignment();
     const railAnchorBeforeScroll = alignedListComment[1].anchorY;
     await preview.locator("body").evaluate(() => window.scrollBy({ top: 28, behavior: "auto" }));
     await waitForPageCondition("alongside HTML anchor reposition after Preview scroll", (previousAnchor) => {
@@ -597,7 +625,7 @@ try {
       return Number.isFinite(anchor) && Math.abs(anchor - previousAnchor) > 8;
     }, railAnchorBeforeScroll);
     await previewListItem.evaluate((item) => item.scrollIntoView({ block: "center" }));
-    await page.waitForTimeout(100);
+    await waitForListAlignment();
 
     const listThreadID = await listRailCard.getAttribute("data-html-preview-rail-comment");
     await page.evaluate(() => {
@@ -624,7 +652,8 @@ try {
         clientY,
       }));
     }, listAnnotationRect);
-    await page.waitForTimeout(150);
+    const ping = listRailCard.locator(".thread.is-link-ping");
+    await ping.waitFor();
     const previewToCardState = await page.evaluate(() => {
       const card = [...document.querySelectorAll(".html-preview-rail-comment .thread")].find((element) => element.textContent?.includes("Existing list comment"));
       return {
@@ -636,7 +665,7 @@ try {
     if (!previewToCardState.ping) {
       throw new Error(`Clicking an HTML range highlight did not ping its alongside card: ${JSON.stringify(previewToCardState)} rect=${JSON.stringify(listAnnotationRect)}`);
     }
-    await page.waitForTimeout(800);
+    await ping.waitFor({ state: "detached" });
     await listRailCard.locator(".thread-card-heading").click();
     await waitForPageCondition("alongside comment pulse after card click", () => {
       const card = [...document.querySelectorAll(".html-preview-rail-comment .thread")].find((element) => element.textContent?.includes("Existing list comment"));
@@ -994,7 +1023,4 @@ try {
   }
   if (consoleErrors.length) throw new Error(`browser console errors:\n${consoleErrors.join("\n")}`);
   }
-} finally {
-  await page.context().close();
-  await browser.close();
 }

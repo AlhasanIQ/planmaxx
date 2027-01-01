@@ -16,6 +16,9 @@ permissions:
 
 jobs:
   checks:
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/ci.yml
     with:
       tag: ${{ inputs.tag || github.ref_name }}
@@ -31,7 +34,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ needs.checks.outputs.sha }}
+          persist-credentials: false
 
       - name: Download build artifacts
         uses: actions/download-artifact@v8

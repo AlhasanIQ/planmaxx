@@ -11,5 +11,9 @@ if [ ! -f web/node_modules/playwright/index.mjs ]; then
   echo "browser E2E requires web dependencies; run: cd web && bun install" >&2
   exit 1
 fi
-./scripts/build-web.sh
+case "$*" in
+  "") ./scripts/build-web.sh ;;
+  --skip-build) ;;
+  *) echo "usage: $0 [--skip-build]" >&2; exit 2 ;;
+esac
 PLANMAXX_BROWSER_E2E=1 go test ./internal/e2e -run TestBrowserDiffRegression -count=1

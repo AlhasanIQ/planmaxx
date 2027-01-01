@@ -5,10 +5,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AlhasanIQ/planmaxx/internal/planformat"
 	"github.com/AlhasanIQ/planmaxx/internal/review"
@@ -38,12 +37,28 @@ func TestBrowserDiffRegression(t *testing.T) {
 	if os.Getenv("PLANMAXX_BROWSER_E2E") != "1" {
 		t.Skip("set PLANMAXX_BROWSER_E2E=1 to run the Playwright regression")
 	}
+	// Keep the selected fixtures alive until the shared browser run finishes.
+	args := []string{"scripts/e2e-browser.mjs"}
+	addFixture := func(mode string, reviewServer *review.Server) {
+		server := httptest.NewServer(reviewServer.Handler())
+		t.Cleanup(server.Close)
+		t.Cleanup(reviewServer.Close)
+		args = append(args, server.URL, mode)
+	}
+	addAssisted := func(s *session.Session, mode string, responses ...string) {
+		agent := &browserAgent{responses: responses}
+		addFixture(mode, review.NewServer(s).WithAgent(review.AgentInfo{
+			ID: "test-agent", DisplayName: "Test Agent", ContextMode: "current-session-fork", Available: true,
+		}).WithSideQuestions(sidequestions.NewService("test-thread", agent)).
+			WithSectionIterations(sectioniter.NewService("test-thread", agent)))
+	}
+
 	t.Run("edit HTML and preserve source", func(t *testing.T) {
 		plan := "<!doctype html>\n<style>h1{color:green}</style>\n<h1 id=title>One &amp; two</h1><p>Hello <em>there</em>!</p><script>hidden()</script>\n"
-		runBrowserRegression(t, session.NewWithFormat("browser-edit-html", plan, planformat.HTML), "edit-html")
+		addAssisted(session.NewWithFormat("browser-edit-html", plan, planformat.HTML), "edit-html")
 	})
 	t.Run("edit Markdown and preserve source", func(t *testing.T) {
-		runBrowserRegression(t, session.New("browser-edit-markdown", "# Team\n\n- Review\n  - **again**\n"), "edit-markdown")
+		addAssisted(session.New("browser-edit-markdown", "# Team\n\n- Review\n  - **again**\n"), "edit-markdown")
 	})
 
 	t.Run("standalone manual review", func(t *testing.T) {
@@ -57,7 +72,13 @@ func TestBrowserDiffRegression(t *testing.T) {
 			ProposedPlan:    after,
 			Summary:         "Exercise local proposal controls without an agent.",
 		})
-		runStandaloneBrowserRegression(t, s)
+		addFixture("standalone", review.NewServer(s).WithAgent(review.AgentInfo{
+			ID:                "none",
+			DisplayName:       "Agent",
+			ContextMode:       "unavailable",
+			Available:         false,
+			UnavailableReason: "No supported active agent session was detected.",
+		}))
 	})
 
 	t.Run("pending proposal comments and tables", func(t *testing.T) {
@@ -79,7 +100,7 @@ func TestBrowserDiffRegression(t *testing.T) {
 			OriginalSection: before, ProposedSection: after, ProposedPlan: after,
 			Summary: "Exercise comments, distant changes, and added table rows.", IncludedThreadIDs: []string{first.ID, second.ID, remote.ID},
 		})
-		runBrowserRegression(t, s, "proposal")
+		addAssisted(s, "proposal")
 	})
 
 	t.Run("accepted revision feedback placement", func(t *testing.T) {
@@ -97,7 +118,7 @@ func TestBrowserDiffRegression(t *testing.T) {
 		if _, ok := s.ApplyProposal(proposal.ID); !ok {
 			t.Fatal("apply revision fixture proposal")
 		}
-		runBrowserRegression(t, s, "revision")
+		addAssisted(s, "revision")
 	})
 
 	t.Run("comment state buckets", func(t *testing.T) {
@@ -109,7 +130,7 @@ func TestBrowserDiffRegression(t *testing.T) {
 		_ = s.DetachThread(detached.ID)
 		_ = s.AddressThread(addressed.ID, addressed.Anchor)
 		s.AddExternalRevision("one\ntwo\nchanged\nfour", "External source change")
-		runBrowserRegression(t, s, "states")
+		addAssisted(s, "states")
 	})
 
 	t.Run("html preview annotations and outline navigation", func(t *testing.T) {
@@ -177,7 +198,7 @@ func TestBrowserDiffRegression(t *testing.T) {
 		s.AddThread(session.Anchor{StartLine: headingLine, EndLine: headingLine}, "Existing heading element comment")
 		s.AddThread(session.Anchor{StartLine: listLine, StartChar: 9, EndLine: listLine, EndChar: 16}, "Existing list comment")
 		s.AddThread(session.Anchor{StartLine: tableLine, StartChar: 44, EndLine: tableLine, EndChar: 52}, "Existing table comment")
-		runBrowserRegression(t, s, "html",
+		addAssisted(s, "html",
 			`<planmaxx_proposal version="1" revision="rev-1"><summary>Safer rollout wording.</summary><replacement target="selection"><expected>iterate</expected><content>iterate safely</content></replacement></planmaxx_proposal>`,
 			`<planmaxx_proposal version="1" revision="rev-1"><summary>Added rollback emphasis.</summary><replacement target="selection"><expected>iterate safely</expected><content>iterate safely with rollback</content></replacement></planmaxx_proposal>`,
 		)
@@ -204,56 +225,21 @@ Owner: **Platform** 🚀
 		s := session.New("browser-markdown-workflows", plan)
 		s.AddThread(session.Anchor{StartLine: 9, StartChar: 5, EndLine: 9, EndChar: 23}, "Existing nested-list comment")
 		s.AddThread(session.Anchor{StartLine: 14, EndLine: 14}, "Existing table-row comment")
-		runBrowserRegression(t, s, "markdown-workflows",
+		addAssisted(s, "markdown-workflows",
 			`<planmaxx_proposal version="1" revision="rev-1"><summary>Clarified rollout action.</summary><replacement target="selection"><expected>Ship carefully</expected><content>Ship with a canary</content></replacement></planmaxx_proposal>`,
 			`<planmaxx_proposal version="1" revision="rev-1"><summary>Added rollback wording.</summary><replacement target="selection"><expected>Ship with a canary</expected><content>Ship with a canary and rollback gate</content></replacement></planmaxx_proposal>`,
 		)
 	})
-}
 
-func runStandaloneBrowserRegression(t *testing.T, s *session.Session) {
-	t.Helper()
-	reviewServer := review.NewServer(s).WithAgent(review.AgentInfo{
-		ID:                "none",
-		DisplayName:       "Agent",
-		ContextMode:       "unavailable",
-		Available:         false,
-		UnavailableReason: "No supported active agent session was detected.",
-	})
-	server := httptest.NewServer(reviewServer.Handler())
-	defer server.Close()
-	_, source, _, _ := runtime.Caller(0)
-	root := filepath.Clean(filepath.Join(filepath.Dir(source), "..", ".."))
-	if _, err := exec.LookPath("bun"); err != nil {
-		t.Fatalf("browser regression requires Bun on PATH: %v", err)
+	if len(args) == 1 {
+		return // No fixtures matched the subtest filter.
 	}
-	command := exec.Command("bun", filepath.Join(root, "scripts", "e2e-browser.mjs"), server.URL, "standalone")
-	command.Dir = root
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	defer cancel()
+	command := exec.CommandContext(ctx, "bun", args...)
+	command.Dir = repoRoot(t)
+	command.WaitDelay = 5 * time.Second
 	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("standalone browser regression failed: %v\n%s", err, output)
-	}
-}
-
-func runBrowserRegression(t *testing.T, s *session.Session, mode string, responses ...string) {
-	t.Helper()
-	// This browser fixture exercises the assisted-action controls but never
-	// submits an agent request. Advertise the same server-authoritative
-	// attachment state that a validated provider would publish in production.
-	agent := &browserAgent{responses: responses}
-	reviewServer := review.NewServer(s).WithAgent(review.AgentInfo{
-		ID: "test-agent", DisplayName: "Test Agent", ContextMode: "current-session-fork", Available: true,
-	}).WithSideQuestions(sidequestions.NewService("test-thread", agent)).
-		WithSectionIterations(sectioniter.NewService("test-thread", agent))
-	server := httptest.NewServer(reviewServer.Handler())
-	defer server.Close()
-	_, source, _, _ := runtime.Caller(0)
-	root := filepath.Clean(filepath.Join(filepath.Dir(source), "..", ".."))
-	if _, err := exec.LookPath("bun"); err != nil {
-		t.Fatalf("browser regression requires Bun on PATH: %v", err)
-	}
-	command := exec.Command("bun", filepath.Join(root, "scripts", "e2e-browser.mjs"), server.URL, mode)
-	command.Dir = root
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("browser regression (%s) failed: %v\n%s", mode, err, output)
+		t.Fatalf("browser regression failed: %v\n%s", err, output)
 	}
 }
