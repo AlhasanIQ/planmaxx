@@ -13,7 +13,7 @@ if ($LASTEXITCODE -ne 0 -or !$packages) { throw 'go list failed' }
 $binary = Join-Path $env:RUNNER_TEMP 'cli.test.exe'
 go test -c -o $binary ./internal/cli
 if ($LASTEXITCODE -ne 0) { throw 'CLI test build failed' }
-$names = @(& $binary -test.list '^(Test|Example|Fuzz)')
+$names = @(& $binary '-test.list' '^(Test|Example|Fuzz)')
 if ($LASTEXITCODE -ne 0 -or !$names.Count) { throw 'CLI test discovery failed' }
 $workers = 3
 $jobs = foreach ($i in 0..($workers - 1)) {
