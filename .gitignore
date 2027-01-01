@@ -16,3 +16,4 @@ docs/superpowers/
 # Generated review UI bundle. `go build` requires these files to exist, so
 # run ./scripts/build-web.sh before building or testing on a fresh clone.
 internal/review/static/
+/dist/

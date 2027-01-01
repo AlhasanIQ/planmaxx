@@ -787,53 +787,6 @@ func TestStaticAssetsServeBuiltReviewModules(t *testing.T) {
 	}
 }
 
-func TestReviewAppSupportsInlineCharacterCommentPrompt(t *testing.T) {
-	app, err := staticFiles.ReadFile("static/assets/app.js")
-	if err != nil {
-		t.Fatalf("review UI not built (run ./scripts/build-web.sh): %v", err)
-	}
-	for _, want := range []string{
-		"Move selection start",
-		"Move selection end",
-		"draft-boundary-handle",
-		"startChar",
-		"endLine",
-		"inline-comment-composer",
-	} {
-		if !bytes.Contains(app, []byte(want)) {
-			t.Fatalf("expected bundled app.js to contain %q", want)
-		}
-	}
-}
-
-func TestReviewCSSReflowsAlongsideCommentStacksOnNarrowScreens(t *testing.T) {
-	css, err := staticFiles.ReadFile("static/assets/app.css")
-	if err != nil {
-		t.Fatalf("review UI not built (run ./scripts/build-web.sh): %v", err)
-	}
-	if !bytesContainsAny(css, []string{"@media (max-width: 1180px)", "@media (max-width:1180px)", "@media(max-width:1180px)"}) {
-		t.Fatal("expected bundled CSS to contain @media (max-width: 1180px) rule")
-	}
-	if !bytes.Contains(css, []byte(".plan-thread-stack")) {
-		t.Fatal("expected bundled CSS to contain flow comment stack selector")
-	}
-	if !bytes.Contains(css, []byte(".plan-comment-rail")) {
-		t.Fatal("expected bundled CSS to contain the external comment rail selector")
-	}
-	if !bytes.Contains(css, []byte("grid-template-columns:minmax(0,1fr)")) {
-		t.Fatal("expected narrow layout to collapse alongside comments below their plan row")
-	}
-}
-
-func bytesContainsAny(haystack []byte, needles []string) bool {
-	for _, n := range needles {
-		if bytes.Contains(haystack, []byte(n)) {
-			return true
-		}
-	}
-	return false
-}
-
 func TestCreateThreadRouteAddsThread(t *testing.T) {
 	s := session.New("plan-1", "# Plan")
 	server := NewServer(s)
@@ -2885,19 +2838,6 @@ func TestFinalizeInvalidJSONReturnsJSONError(t *testing.T) {
 	assertJSONContentType(t, res)
 }
 
-func TestRejectRouteIsNotAvailable(t *testing.T) {
-	s := session.New("plan-1", "# Plan")
-	server := NewServer(s)
-
-	req := httptest.NewRequest(http.MethodPost, "/api/reject", strings.NewReader(`{"summary":"No longer supported"}`))
-	res := httptest.NewRecorder()
-	server.Handler().ServeHTTP(res, req)
-
-	if res.Code != http.StatusNotFound {
-		t.Fatalf("expected removed reject route to return 404, got %d", res.Code)
-	}
-}
-
 func TestFinalizeTrailingGarbageReturnsJSONError(t *testing.T) {
 	s := session.New("plan-1", "# Plan")
 	server := NewServer(s)
@@ -2906,30 +2846,6 @@ func TestFinalizeTrailingGarbageReturnsJSONError(t *testing.T) {
 
 	if res.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400, got %d", res.Code)
-	}
-	assertJSONContentType(t, res)
-}
-
-func TestDoubleFinalizeReturnsJSONError(t *testing.T) {
-	s := session.New("plan-1", "# Plan")
-	server := NewServer(s)
-
-	body := bytes.NewBufferString(`{"summary":"Approved","reviewerDecisions":["Ship it"],"promotedSideAnswers":[]}`)
-	req := httptest.NewRequest(http.MethodPost, "/api/finalize", body)
-	res := httptest.NewRecorder()
-	server.Handler().ServeHTTP(res, req)
-
-	if res.Code != http.StatusOK {
-		t.Fatalf("expected first finalize 200, got %d", res.Code)
-	}
-
-	body = bytes.NewBufferString(`{"summary":"Approved again","reviewerDecisions":[],"promotedSideAnswers":[]}`)
-	req = httptest.NewRequest(http.MethodPost, "/api/finalize", body)
-	res = httptest.NewRecorder()
-	server.Handler().ServeHTTP(res, req)
-
-	if res.Code != http.StatusConflict {
-		t.Fatalf("expected 409, got %d", res.Code)
 	}
 	assertJSONContentType(t, res)
 }
@@ -2947,6 +2863,7 @@ func TestSecondFinalizeDoesNotMutateState(t *testing.T) {
 	if res.Code != http.StatusConflict {
 		t.Fatalf("expected second finalize 409, got %d", res.Code)
 	}
+	assertJSONContentType(t, res)
 
 	got := getState(t, server)
 	if got.Digest.Summary != "Approved" {

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v0.12.3 - 2027-01-01
+
+- Build both architectures in parallel and verify the six downloads against the tagged commit. Run a complete review with the packaged Linux executable before publishing.
+- Let patch and minor releases publish while main CI finishes. Keep major releases gated on a passing run.
+- Remove duplicate and wording-only tests. Keep native Windows checks focused on platform behavior and isolate CLI tests from active agent sessions.
+
 ## v0.12.2 - 2027-01-01
 
 - Use native Git for legacy review storage and migration, removing the second Git implementation.

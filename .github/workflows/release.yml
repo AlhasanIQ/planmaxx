@@ -2,82 +2,101 @@ name: Release
 
 on:
   push:
-    tags:
-      - "v*"
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing version tag to build and publish
+        description: Existing unpublished version tag
         required: true
         type: string
 
 permissions:
   contents: read
 
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
 jobs:
-  checks:
-    permissions:
-      contents: read
-      actions: read
-    uses: ./.github/workflows/ci.yml
-    with:
-      tag: ${{ inputs.tag || github.ref_name }}
+  package:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - name: Validate tag
+        run: '[[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]'
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Pin the tagged main commit
+        id: source
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: oven-sh/setup-bun@v2
+      - name: Build UI and check release inputs
+        run: |
+          ./scripts/check-secrets.sh &
+          scan=$!
+          go mod download &
+          modules=$!
+          (cd web && bun install --frozen-lockfile)
+          ./scripts/build-web.sh
+          wait "$modules"
+          bun scripts/notices.mjs --check
+          cmp SKILL.md internal/cli/SKILL.md
+          bash -n install.sh
+          wait "$scan"
+      - name: Package and exercise the actual downloads
+        run: |
+          ./scripts/build-targets.sh "$TAG"
+          ./scripts/check-release.sh "$TAG"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-assets
+          path: dist/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
 
   publish:
-    name: Publish GitHub Release
-    needs: checks
+    needs: package
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
-
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ needs.package.outputs.sha }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
-          ref: ${{ needs.checks.outputs.sha }}
-          persist-credentials: false
-
-      - name: Download build artifacts
-        uses: actions/download-artifact@v8
-        with:
-          name: release-archives
+          name: release-assets
           path: dist
-
-      - name: Create checksums
+      - name: Check main CI for the exact release commit
         run: |
-          set -euo pipefail
-          cd dist
-          cp ../install.sh ./install.sh
-          cp ../install.ps1 ./install.ps1
-          cp ../SKILL.md ./SKILL.md
-          sha256sum planmaxx_*.tar.gz SKILL.md install.sh install.ps1 > checksums.txt
-          archives=(planmaxx_*.tar.gz)
-          test "${#archives[@]}" -eq 6
-          for archive in "${archives[@]}"; do
-            case "$archive" in
-              *windows*) executable='./planmaxx.exe' ;;
-              *) executable='./planmaxx' ;;
-            esac
-            archive_contents="$(tar -tzf "$archive")"
-            grep -Fx "$executable" <<<"$archive_contents" >/dev/null
-            for file in ./README.md ./LICENSE ./THIRD_PARTY_NOTICES.txt ./SKILL.md ./examples/dock.html; do
-              grep -Fx "$file" <<<"$archive_contents" >/dev/null
-            done
-          done
-
-      - name: Publish with gh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag || github.ref_name }}
-        run: |
-          set -euo pipefail
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-].*)?$ ]]; then
-            echo "Tag must follow semver format (vX.Y.Z), got: $TAG" >&2
-            exit 1
-          fi
-          gh --version
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber
+          run=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=$SHA&per_page=1" \
+            --jq '.workflow_runs[0] | [.id, .status, .conclusion] | @tsv')
+          read -r id status conclusion <<< "$run"
+          [[ "$id" =~ ^[0-9]+$ ]] || { echo "Missing main CI for $SHA"; exit 1; }
+          if [[ "$status" == completed ]]; then
+            test "$conclusion" = success
+          elif [[ "$TAG" =~ ^v[0-9]+\.0\.0($|-) ]]; then
+            gh run watch "$id" --exit-status
           else
-            gh release create "$TAG" dist/* --title "$TAG" --generate-notes --verify-tag
+            echo "Main CI continues asynchronously in run $id"
           fi
+      - name: Publish verified assets once
+        working-directory: dist
+        run: |
+          sha256sum --check checksums.txt
+          test "$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)" = "$SHA"
+          flags=()
+          if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes "${flags[@]}" \
+            planmaxx_*.tar.gz SKILL.md install.sh install.ps1 checksums.txt

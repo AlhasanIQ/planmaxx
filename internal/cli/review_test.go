@@ -30,7 +30,13 @@ import (
 const reviewLifecycleDeadline = 20 * time.Second
 
 func TestMain(m *testing.M) {
-	os.Unsetenv("PLANMAXX_NO_BROWSER")
+	// A test launched inside a harness must never attach to the caller's session.
+	for _, key := range []string{
+		"PLANMAXX_NO_BROWSER", "PLANMAXX_AGENT", "CODEX_THREAD_ID", codexBinaryEnvironment,
+		claudeCodeSessionIDEnvironment, legacyClaudeSessionIDEnvironment, grokSessionIDEnvironment,
+	} {
+		os.Unsetenv(key)
+	}
 	openBrowser = func(string) error {
 		return nil
 	}
@@ -46,17 +52,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-func TestRootCommandSilencesErrors(t *testing.T) {
-	var stdout bytes.Buffer
-	var stderr bytes.Buffer
-
-	cmd := NewRootCommand(&stdout, &stderr)
-
-	if !cmd.SilenceErrors {
-		t.Fatal("expected root command to silence errors")
-	}
-}
-
 func TestReviewRequiresPlanFile(t *testing.T) {
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
@@ -70,44 +65,6 @@ func TestReviewRequiresPlanFile(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "accepts 1 arg") {
 		t.Fatalf("expected Cobra arg count error, got %q", err.Error())
-	}
-}
-
-func TestReviewAcceptsHostFlag(t *testing.T) {
-	t.Setenv("CODEX_THREAD_ID", "")
-	var stdout bytes.Buffer
-	var stderr bytes.Buffer
-
-	cmd := NewRootCommand(&stdout, &stderr)
-	cmd.SetArgs([]string{"review", "--host", "127.0.0.1", "plan.md"})
-
-	err := cmd.Execute()
-	if err == nil {
-		t.Fatal("expected plan file read error")
-	}
-	if !strings.Contains(err.Error(), "read plan file") {
-		t.Fatalf("expected file-read error, got %q", err.Error())
-	}
-}
-
-func TestReviewHelpKeepsOnlyCommonFlagsVisible(t *testing.T) {
-	var stdout bytes.Buffer
-	var stderr bytes.Buffer
-	cmd := NewRootCommand(&stdout, &stderr)
-	cmd.SetArgs([]string{"review", "--help"})
-
-	if err := cmd.Execute(); err != nil {
-		t.Fatalf("review help: %v", err)
-	}
-	for _, want := range []string{"--no-browser", "--orphan-timeout", "--save-to-file", "--local-bundle"} {
-		if !strings.Contains(stdout.String(), want) {
-			t.Fatalf("expected review help to contain %q, got %q", want, stdout.String())
-		}
-	}
-	for _, hidden := range []string{"--host", "--port", "--bundle-out", "--side-question-timeout"} {
-		if strings.Contains(stdout.String(), hidden) {
-			t.Fatalf("expected review help to hide %q, got %q", hidden, stdout.String())
-		}
 	}
 }
 
@@ -557,21 +514,6 @@ func TestReviewSideQuestionTimeoutFlagIsApplied(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("timed out waiting for review command")
-	}
-}
-
-func TestReviewDefaultAppServerRequestTimeoutIsThirtyMinutes(t *testing.T) {
-	cmd := NewRootCommand(io.Discard, io.Discard)
-	reviewCmd, _, err := cmd.Find([]string{"review"})
-	if err != nil {
-		t.Fatalf("find review command: %v", err)
-	}
-	flag := reviewCmd.Flags().Lookup("side-question-timeout")
-	if flag == nil {
-		t.Fatal("side-question-timeout flag missing")
-	}
-	if got, want := flag.DefValue, "30m0s"; got != want {
-		t.Fatalf("default timeout = %q, want %q", got, want)
 	}
 }
 

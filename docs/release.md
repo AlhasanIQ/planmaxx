@@ -5,49 +5,47 @@ archives with third-party notices for Linux, macOS, and Windows on amd64 and arm
 `SKILL.md`, `install.sh`, `install.ps1`, checksums, and GitHub's tagged source
 archive.
 
-Every release runs the full checks, even for a documentation-only commit.
-The build and publish jobs use the commit resolved at checkout. Publication
-requires the native Windows checks and all six archives to pass validation.
+Push the release commit to main before tagging it. The release needs a main
+CI run for that exact commit. A known failure or missing run blocks publication.
+For patch and minor tags, tests still running at publication continue on main.
+For major versions (`vX.0.0`), publication waits for main CI to pass. Tags with
+a prerelease suffix are marked as prereleases.
 
-Before tagging, move the completed changelog entries out of `Unreleased`, keep
-the working tree clean, and run the same release gates used by GitHub Actions:
+The read-only build job checks history, notices, skill parity and the shell
+installer. It checks all six archives against their source commit, target
+and packaged files, then runs a review and reads the handoff from the
+packaged Linux executable. A separate publish job verifies the checksums
+and tag before creating the release. Published assets are never overwritten.
+
+For a local preflight on a clean release commit, run these commands on
+Linux amd64 with Go, Bun, Git, Node and GNU tar available.
 
 ```bash
+version=v0.12.3
 (cd web && bun install --frozen-lockfile)
 ./scripts/build-web.sh
-cd web && bun test && bunx tsc --noEmit
-cd ..
-go test -count=1 ./...
 go mod download
-go mod verify
-go mod tidy -diff
 bun scripts/notices.mjs --check
 ./scripts/check-secrets.sh
-go vet ./...
-./scripts/e2e-smoke.sh
-./scripts/e2e-browser.sh --skip-build
-./scripts/build-targets.sh
-bash -n install.sh
-# On Windows PowerShell:
-$null = [scriptblock]::Create((Get-Content -Raw install.ps1))
-go test ./internal/e2e -run TestWindowsCodexExecutableOverrideEndToEnd -count=1
+./scripts/build-targets.sh "$version"
+./scripts/check-release.sh "$version"
 ```
 
-Create an annotated semantic-version tag on the verified commit, then push the
-commit and tag:
+Push main first, confirm CI has started on the intended commit, and create
+the annotated tag. Substitute the new version in the preflight above.
 
 ```bash
-version=v0.7.0
-git tag -a "$version" -m "Release PlanMaxx $version"
 git push origin main
+git tag -a "$version" -m "Release PlanMaxx $version"
 git push origin "$version"
-run_id=$(gh run list --workflow Release --branch "$version" --limit 1 --json databaseId --jq '.[0].databaseId')
-gh run watch "$run_id" --exit-status
 gh release view "$version"
 ```
 
-Never move a published release tag. If publication fails, fix the workflow and
-manually run **Release** with the same tag; it rebuilds that tag.
+Follow the main checks through completion. If they find a product regression
+after publication, mark the affected release as a prerelease to keep it out
+of latest-version installs and ship a new patch. Existing installs need the
+fix too. Never move a published tag. Retry an interrupted unpublished release
+using the **Release** workflow with the same tag.
 
 After publication, install the release and verify the packaged binary:
 

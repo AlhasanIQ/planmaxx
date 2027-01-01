@@ -36,7 +36,12 @@ support teams.
 PLAN
 
 cd "$ROOT"
-PLANMAXX_NO_UPDATE_CHECK=1 go run ./cmd/planmaxx review --agent none --local-bundle --no-browser --save-to-file "$SAVED_PLAN" "$PLAN" >"$STDOUT_LOG" 2>"$STDERR_LOG" &
+binary=${PLANMAXX_BINARY:-}
+if [ -z "$binary" ]; then
+  binary="$TMPDIR_PLANMAXX/planmaxx"
+  go build -o "$binary" ./cmd/planmaxx
+fi
+PLANMAXX_NO_UPDATE_CHECK=1 "$binary" review --agent none --local-bundle --no-browser --save-to-file "$SAVED_PLAN" "$PLAN" >"$STDOUT_LOG" 2>"$STDERR_LOG" &
 PID=$!
 
 URL=""
@@ -71,15 +76,7 @@ curl -fsS -H 'Content-Type: application/json' \
   "$URL/api/threads/$THREAD_ID/reply" >/dev/null
 
 DRAFT_JSON=$(curl -fsS -H 'Content-Type: application/json' -d '{}' "$URL/api/digest/draft")
-SUMMARY=$(printf '%s' "$DRAFT_JSON" | node -pe 'JSON.parse(require("fs").readFileSync(0, "utf8")).summary')
-FINAL_JSON=$(printf '%s' "$DRAFT_JSON" | node -e '
-const fs = require("fs");
-const draft = JSON.parse(fs.readFileSync(0, "utf8"));
-draft.summary = process.argv[1];
-process.stdout.write(JSON.stringify(draft));
-' "$SUMMARY")
-
-curl -fsS -H 'Content-Type: application/json' -d "$FINAL_JSON" "$URL/api/finalize" >/dev/null
+curl -fsS -H 'Content-Type: application/json' -d "$DRAFT_JSON" "$URL/api/finalize" >/dev/null
 wait "$PID"
 PID=""
 

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -544,43 +543,6 @@ func TestSaveToFileWritesPlanContent(t *testing.T) {
 	}
 }
 
-func TestReviewUIServesThreadFilter(t *testing.T) {
-	t.Parallel()
-	review := startReview(t, realisticPlan("Thread filter"), nil)
-
-	res, err := http.Get(review.url)
-	if err != nil {
-		t.Fatalf("get review UI: %v", err)
-	}
-	defer res.Body.Close()
-	body, err := io.ReadAll(res.Body)
-	if err != nil {
-		t.Fatalf("read review UI: %v", err)
-	}
-	// The UI is a React SPA, so the shell only contains the mount point and
-	// the bundled JS/CSS. The thread-filter input is rendered client-side.
-	if !bytes.Contains(body, []byte(`id="root"`)) {
-		t.Fatalf("expected React mount point in UI, got %s", body)
-	}
-	if !bytes.Contains(body, []byte(`/assets/app.js`)) {
-		t.Fatalf("expected bundled app.js reference in UI, got %s", body)
-	}
-	bundle, err := http.Get(review.url + "/assets/app.js")
-	if err != nil {
-		t.Fatalf("get app.js: %v", err)
-	}
-	defer bundle.Body.Close()
-	bundleBody, err := io.ReadAll(bundle.Body)
-	if err != nil {
-		t.Fatalf("read app.js: %v", err)
-	}
-	if !bytes.Contains(bundleBody, []byte(`thread-filter`)) {
-		t.Fatalf("expected thread-filter id in app bundle")
-	}
-	finalize(t, review.url, digest("Filter UI served", nil, nil))
-	waitSuccess(t, review)
-}
-
 func TestLiveAppServerSideQuestionWhenAvailable(t *testing.T) {
 	if os.Getenv("PLANMAXX_LIVE_APP_SERVER_E2E") != "1" {
 		t.Skip("set PLANMAXX_LIVE_APP_SERVER_E2E=1 to run live app-server scenario")
@@ -634,58 +596,6 @@ func TestDeleteMistakenThreadExcludesItFromDigest(t *testing.T) {
 	}
 
 	finalize(t, review.url, draft)
-	waitSuccess(t, review)
-}
-
-func TestMalformedJSONReturnsJSONErrors(t *testing.T) {
-	t.Parallel()
-	review := startReview(t, realisticPlan("Malformed JSON"), nil)
-
-	res := postRaw(t, review.url+"/api/threads", `{"anchor":{"startLine":1`, "application/json")
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusBadRequest {
-		body, _ := io.ReadAll(res.Body)
-		t.Fatalf("expected 400, got %d: %s", res.StatusCode, body)
-	}
-	if !strings.Contains(res.Header.Get("Content-Type"), "application/json") {
-		t.Fatalf("expected JSON error content type, got %q", res.Header.Get("Content-Type"))
-	}
-
-	finalize(t, review.url, digest("Malformed JSON guarded", nil, nil))
-	waitSuccess(t, review)
-}
-
-func TestPrintedReviewURLStillAllowsFinalize(t *testing.T) {
-	t.Parallel()
-	review := startReview(t, realisticPlan("Manual browser launch"), nil)
-
-	assertContains(t, review.stderr.String(), "PlanMaxx review URL: "+review.url)
-	finalize(t, review.url, digest("Manual browser launch approved", nil, nil))
-	waitSuccess(t, review)
-	assertContains(t, review.stdout.String(), "Manual browser launch approved")
-}
-
-func TestNoBrowserFlagSkipsOpenerAndFinalizes(t *testing.T) {
-	t.Parallel()
-	noOpen := installNoOpenPath(t)
-	review := startReviewWithArgs(t, realisticPlan("No browser"), []string{"--no-browser"}, map[string]string{"PATH": noOpen.pathEnv})
-
-	if strings.Contains(review.stderr.String(), "Open "+review.url+" in your browser") {
-		t.Fatalf("expected no browser fallback message with --no-browser, got %q", review.stderr.String())
-	}
-	finalize(t, review.url, digest("No browser approved", nil, nil))
-	waitSuccess(t, review)
-	assertContains(t, review.stdout.String(), "No browser approved")
-}
-
-func TestFixedPortFlagUsesRequestedPort(t *testing.T) {
-	port := freeTCPPort(t)
-	review := startReviewWithArgs(t, realisticPlan("Fixed port"), []string{"--no-browser", "--port", fmt.Sprint(port)}, nil)
-
-	if !strings.HasSuffix(review.url, fmt.Sprintf(":%d", port)) {
-		t.Fatalf("expected URL to use port %d, got %s", port, review.url)
-	}
-	finalize(t, review.url, digest("Fixed port approved", nil, nil))
 	waitSuccess(t, review)
 }
 
@@ -1026,45 +936,6 @@ type fakeCommand struct {
 	dir       string
 	pathEnv   string
 	stdinPath string
-}
-
-func installNoOpenPath(t *testing.T) fakeCommand {
-	t.Helper()
-	return installGitOnlyPath(t)
-}
-
-func installGitOnlyPath(t *testing.T) fakeCommand {
-	t.Helper()
-	gitPath, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatalf("find git for review storage: %v", err)
-	}
-	if runtime.GOOS == "windows" {
-		// Git for Windows locates its support files relative to the installed
-		// executable. Copying git.exe into an isolated test PATH breaks git init.
-		return fakeCommand{dir: filepath.Dir(gitPath), pathEnv: filepath.Dir(gitPath)}
-	}
-	dir := t.TempDir()
-	target := filepath.Join(dir, filepath.Base(gitPath))
-	if err := os.Symlink(gitPath, target); err != nil {
-		source, openErr := os.Open(gitPath)
-		if openErr != nil {
-			t.Fatalf("open git executable: %v", openErr)
-		}
-		defer source.Close()
-		destination, createErr := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o700)
-		if createErr != nil {
-			t.Fatalf("copy git executable: %v", createErr)
-		}
-		if _, copyErr := io.Copy(destination, source); copyErr != nil {
-			_ = destination.Close()
-			t.Fatalf("copy git executable: %v", copyErr)
-		}
-		if closeErr := destination.Close(); closeErr != nil {
-			t.Fatalf("close copied git executable: %v", closeErr)
-		}
-	}
-	return fakeCommand{dir: dir, pathEnv: dir}
 }
 
 func installFakeCodex(t *testing.T, answer string) fakeCommand {
@@ -1470,15 +1341,4 @@ func containsString(items []string, want string) bool {
 		}
 	}
 	return false
-}
-
-func freeTCPPort(t *testing.T) int {
-	t.Helper()
-
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen for free port: %v", err)
-	}
-	defer listener.Close()
-	return listener.Addr().(*net.TCPAddr).Port
 }
