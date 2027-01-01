@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-## v0.12.0 - 2027-01-01
+## v0.12.1 - 2027-01-01
 
+- Validate and restore pending comments against the proposal, including blocks moved onto new lines.
 - Inspect code, inline SVG, HTML, CSV charts, line and bar chart data, and Wavefront OBJ geometry in a single review session.
 - Compare rendered revisions and proposals. Keep a chart category or camera angle while switching versions.
 - Tap two line numbers to select a range. Chart values and 3D viewing angles travel with comments. Keep reviewing after each note.

@@ -148,7 +148,7 @@ func (s *Session) Validate() error {
 		// to text or lines that no longer exist in the checked-out revision and
 		// must remain loadable for accepted-feedback history.
 		if thread.Status == ThreadStatusOpen {
-			if err := validateSessionAnchor(thread.Anchor, s.Plan); err != nil {
+			if err := validateSessionAnchor(thread.Anchor, s.anchorSource(thread.RevisionID)); err != nil {
 				return invariant(fmt.Sprintf("invalid anchor for %s: %v", thread.ID, err))
 			}
 		}
@@ -200,6 +200,15 @@ func (s *Session) Validate() error {
 	return nil
 }
 
+// Pending feedback uses coordinates in the proposed text until Apply moves
+// those threads onto the new revision. Validation and recovery must agree.
+func (s *Session) anchorSource(revisionID string) string {
+	if proposal := s.PendingProposal; proposal != nil && proposal.ID == revisionID {
+		return proposal.ProposedPlan
+	}
+	return s.Plan
+}
+
 // RepairInvalidOpenAnchors preserves legacy reviews whose plan changed before
 // anchor validation was introduced. Invalid open anchors cannot be edited or
 // placed safely, so they become stale history instead of making the complete
@@ -208,7 +217,7 @@ func (s *Session) RepairInvalidOpenAnchors() bool {
 	changed := false
 	for index := range s.Threads {
 		thread := &s.Threads[index]
-		if thread.Status == ThreadStatusOpen && validateSessionAnchor(thread.Anchor, s.Plan) != nil {
+		if thread.Status == ThreadStatusOpen && validateSessionAnchor(thread.Anchor, s.anchorSource(thread.RevisionID)) != nil {
 			thread.Status = ThreadStatusStale
 			changed = true
 		}

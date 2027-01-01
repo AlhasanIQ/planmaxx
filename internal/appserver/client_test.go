@@ -494,6 +494,9 @@ func TestStartTurnAndWaitCancellationHoldsSlotUntilInterruptResponseAndCompletio
 	})
 	writes := &recordingWriter{}
 	client := NewClient(bufio.NewReader(reader), writes)
+	// Synchronize cancellation with the client receiving the turn ID.
+	// An io.Pipe write alone only confirms that the reader picked it up.
+	client.lines = make(chan lineResult)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	errCh := make(chan error, 1)
@@ -504,6 +507,7 @@ func TestStartTurnAndWaitCancellationHoldsSlotUntilInterruptResponseAndCompletio
 
 	writes.waitForWrites(t, 1)
 	writeLine(t, responseWriter, `{"id":1,"result":{"turn":{"id":"turn-1","status":"inProgress"}}}`)
+	writeLine(t, responseWriter, `{"method":"turn/started","params":{"threadId":"fork-1","turn":{"id":"turn-1"}}}`)
 	cancel()
 	writes.waitForWrites(t, 2)
 
@@ -557,6 +561,9 @@ func TestStartTurnAndWaitCancellationRejectsNonterminalCompletionAndPoisonsClien
 			})
 			writes := &recordingWriter{}
 			client := NewClient(bufio.NewReader(reader), writes)
+			// Synchronize cancellation with the client receiving the turn ID.
+			// An io.Pipe write alone only confirms that the reader picked it up.
+			client.lines = make(chan lineResult)
 
 			ctx, cancel := context.WithCancel(context.Background())
 			errCh := make(chan error, 1)
@@ -567,6 +574,7 @@ func TestStartTurnAndWaitCancellationRejectsNonterminalCompletionAndPoisonsClien
 
 			writes.waitForWrites(t, 1)
 			writeLine(t, responseWriter, `{"id":1,"result":{"turn":{"id":"turn-1","status":"inProgress"}}}`)
+			writeLine(t, responseWriter, `{"method":"turn/started","params":{"threadId":"fork-1","turn":{"id":"turn-1"}}}`)
 			cancel()
 			writes.waitForWrites(t, 2)
 			writeLine(t, responseWriter, `{"id":2,"result":{}}`)
