@@ -887,6 +887,10 @@ func TestSkillInstallCodexDefaultWritesManagedSkillWithoutReminder(t *testing.T)
 	}
 
 	installedPath := filepath.Join(home, ".agents", "skills", "planmaxx", "SKILL.md")
+	policyPath := filepath.Join(filepath.Dir(installedPath), "agents", "openai.yaml")
+	if policy, err := os.ReadFile(policyPath); err != nil || !bytes.Contains(policy, []byte("allow_implicit_invocation: false")) {
+		t.Fatalf("Codex manual invocation policy: %q, %v", policy, err)
+	}
 	info, err := os.Lstat(installedPath)
 	if err != nil {
 		t.Fatalf("lstat installed skill: %v", err)
@@ -969,6 +973,11 @@ func TestSkillRemoveDeletesManagedInstallAndReminder(t *testing.T) {
 	if _, err := os.Lstat(installedPath); !os.IsNotExist(err) {
 		t.Fatalf("expected installed skill to be removed, stat err: %v", err)
 	}
+	policyPath := filepath.Join(filepath.Dir(installedPath), "agents", "openai.yaml")
+	if _, err := os.Lstat(policyPath); !os.IsNotExist(err) {
+		t.Fatalf("expected installed policy to be removed, stat err: %v", err)
+	}
+
 	agentsBytes, err := os.ReadFile(filepath.Join(home, ".codex", "AGENTS.md"))
 	if err != nil {
 		t.Fatalf("read codex AGENTS.md: %v", err)
@@ -993,6 +1002,14 @@ func TestSkillRemoveSkipsUserModifiedSkill(t *testing.T) {
 		t.Fatalf("write custom skill: %v", err)
 	}
 
+	policyPath := filepath.Join(installedDir, "agents", "openai.yaml")
+	if err := os.MkdirAll(filepath.Dir(policyPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(policyPath, []byte(codexSkillPolicy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	cmd := NewRootCommand(&stdout, &stderr)
@@ -1008,6 +1025,10 @@ func TestSkillRemoveSkipsUserModifiedSkill(t *testing.T) {
 	if string(kept) != "custom user skill" {
 		t.Fatalf("custom skill changed unexpectedly: %q", kept)
 	}
+	if policy, err := os.ReadFile(policyPath); err != nil || string(policy) != codexSkillPolicy {
+		t.Fatalf("expected policy to remain for the customized skill: %q, %v", policy, err)
+	}
+
 	if !strings.Contains(stderr.String(), "Skipped unmanaged skill") {
 		t.Fatalf("expected unmanaged skip note, got %q", stderr.String())
 	}
@@ -1221,8 +1242,6 @@ func TestInstallerDocumentsOptionalSkillInstall(t *testing.T) {
 		"skill install",
 		"skill install --target claude",
 		"skill install --target grok",
-		"${BASE_URL}/SKILL.md",
-		"verify_checksum \"${TMPDIR_PLANMAXX}/SKILL.md\" \"$CHECKSUMS\"",
 	} {
 		if !strings.Contains(content, want) {
 			t.Fatalf("expected installer to mention %q", want)
@@ -1368,11 +1387,11 @@ func markdownSection(t *testing.T, content string, heading string, nextHeading s
 
 func TestSkillRequiresExplicitRequest(t *testing.T) {
 	for _, skill := range [][]byte{defaultCodexSkillTemplate, defaultClaudeSkillTemplate, defaultGrokSkillTemplate} {
-		if !bytes.Contains(skill, []byte("description: Invoke only when the user explicitly requests PlanMaxx by name or enters /planmaxx.")) {
+		if !bytes.Contains(skill, []byte("description: Invoke only when the user explicitly requests PlanMaxx by name")) {
 			t.Error("missing explicit invocation requirement")
 		}
-	}
-	if !bytes.Contains(defaultClaudeSkillTemplate, []byte("disable-model-invocation: true")) {
-		t.Error("Claude must require manual invocation")
+		if !bytes.Contains(skill, []byte("disable-model-invocation: true")) {
+			t.Error("skill must require manual invocation in harnesses that honor the frontmatter field")
+		}
 	}
 }

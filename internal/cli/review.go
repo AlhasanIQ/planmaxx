@@ -93,6 +93,7 @@ const (
 func newReviewCommand(stdout io.Writer, stderr io.Writer) *cobra.Command {
 	opts := reviewOptions{
 		host:                "127.0.0.1",
+		noBrowser:           os.Getenv("PLANMAXX_NO_BROWSER") == "1",
 		orphanTimeout:       defaultOrphanTimeout,
 		sideQuestionTimeout: defaultAppServerRequestTimeout,
 		agent:               agentAuto,
@@ -101,9 +102,19 @@ func newReviewCommand(stdout io.Writer, stderr io.Writer) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "review <plan-file>",
-		Short: "Open a blocking local review session for a coding-agent plan",
-		Args:  cobra.ExactArgs(1),
+		Short: "Review a Markdown or HTML plan and wait for approval",
+		Long: `Open a local review and wait for the reviewer to finish.
+Approval saves the reviewed plan and prints the handoff to stdout.
+Status and the review URL go to stderr. Press Ctrl+C to interrupt,
+then rerun the same command to resume from the saved bundle.`,
+		Example: `  planmaxx review plan.md
+  planmaxx review --agent none --no-browser draft.html
+  planmaxx review --save-to-file approved.md draft.md`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if opts.port < 0 || opts.port > 65535 {
+				return fmt.Errorf("port must be between 0 and 65535")
+			}
 			plan, err := planfile.Load(args[0])
 			if err != nil {
 				return err
@@ -256,15 +267,17 @@ func newReviewCommand(stdout io.Writer, stderr io.Writer) *cobra.Command {
 			if cleanup != nil {
 				defer cleanup()
 			}
-			if opts.port < 0 || opts.port > 65535 {
-				return fmt.Errorf("port must be between 0 and 65535")
-			}
 			listener, err := net.Listen("tcp", fmt.Sprintf("%s:%d", opts.host, opts.port))
 			if err != nil {
 				return fmt.Errorf("listen for review server: %w", err)
 			}
 
-			httpServer := &http.Server{Handler: reviewServer.Handler()}
+			httpServer := &http.Server{
+				Handler: reviewServer.Handler(),
+				BaseContext: func(net.Listener) context.Context {
+					return cmd.Context()
+				},
+			}
 			defer func() {
 				reviewServer.Close()
 				shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -291,6 +304,9 @@ func newReviewCommand(stdout io.Writer, stderr io.Writer) *cobra.Command {
 			}
 
 			result, err := reviewServer.Wait(cmd.Context())
+			if errors.Is(err, context.Canceled) {
+				return fmt.Errorf("review interrupted; progress is in %s; rerun the same review command to resume: %w", bundlePath, err)
+			}
 			if err != nil {
 				return err
 			}
@@ -329,7 +345,7 @@ func newReviewCommand(stdout io.Writer, stderr io.Writer) *cobra.Command {
 
 	cmd.Flags().StringVar(&opts.host, "host", opts.host, "host interface for the local review server")
 	cmd.Flags().IntVar(&opts.port, "port", opts.port, "port for the local review server; 0 chooses a random port")
-	cmd.Flags().BoolVar(&opts.noBrowser, "no-browser", opts.noBrowser, "print the review URL without opening a browser")
+	cmd.Flags().BoolVar(&opts.noBrowser, "no-browser", opts.noBrowser, "print the review URL without opening a browser (also PLANMAXX_NO_BROWSER=1)")
 	cmd.Flags().DurationVar(&opts.orphanTimeout, "orphan-timeout", opts.orphanTimeout, "stop after this long with no browser tabs connected; 0 disables automatic cleanup")
 	cmd.Flags().StringVar(&opts.agent, "agent", opts.agent, "agent integration to use: auto, codex, claude, grok, or none")
 	cmd.Flags().StringVar(&opts.codexBin, "codex-bin", opts.codexBin, "path to the Codex CLI executable (default: PLANMAXX_CODEX_BIN or PATH)")
@@ -550,13 +566,21 @@ func resolveAgentSelection(requested string, invokedClaudeSessionID string, invo
 	case agentClaude:
 		sessionID, source := selectedClaudeSessionID(invokedClaudeSessionID)
 		if sessionID != "" && !claudeCodeSessionIDPattern.MatchString(sessionID) {
-			return agentSelection{}, fmt.Errorf("invalid Claude Code session identifier in %s", source)
+			err := fmt.Errorf("invalid Claude Code session identifier in %s", source)
+			if invokedClaudeSessionID == "" {
+				return agentSelection{id: agentClaude, displayName: "Claude Code"}, err
+			}
+			return agentSelection{}, err
 		}
 		return agentSelection{id: agentClaude, displayName: "Claude Code", sessionID: sessionID}, nil
 	case agentGrok:
 		sessionID, source := selectedGrokSessionID(invokedGrokSessionID)
 		if sessionID != "" && !grokSessionIDPattern.MatchString(sessionID) {
-			return agentSelection{}, fmt.Errorf("invalid Grok Build session identifier in %s", source)
+			err := fmt.Errorf("invalid Grok Build session identifier in %s", source)
+			if invokedGrokSessionID == "" {
+				return agentSelection{id: agentGrok, displayName: "Grok Build"}, err
+			}
+			return agentSelection{}, err
 		}
 		return agentSelection{id: agentGrok, displayName: "Grok Build", sessionID: sessionID}, nil
 	case agentNone:
@@ -594,7 +618,15 @@ func tryAttachAgentServices(
 ) (func(), error) {
 	selection, err := resolveAgentSelection(requestedAgent, invokedClaudeSessionID, invokedGrokSessionID)
 	if err != nil {
-		return nil, err
+		if selection.id == "" {
+			return nil, err
+		}
+		fmt.Fprintf(stderr, "PlanMaxx assisted actions unavailable: %v. Continuing with plain review.\n", err)
+		attachUnavailableAgentServices(reviewServer, review.AgentInfo{
+			ID: selection.id, DisplayName: selection.displayName, ContextMode: "unavailable",
+			UnavailableReason: err.Error() + ". Invoke /planmaxx from the active local session.",
+		})
+		return nil, nil
 	}
 	if selection.id == agentNone {
 		attachUnavailableAgentServices(reviewServer, review.AgentInfo{
@@ -646,7 +678,7 @@ func tryAttachAgentServices(
 			fmt.Fprintf(stderr, "PlanMaxx assisted actions unavailable: check Grok Build capabilities: %v\n", err)
 			attachUnavailableAgentServices(reviewServer, review.AgentInfo{
 				ID: selection.id, DisplayName: selection.displayName, ContextMode: "unavailable",
-				UnavailableReason: "This Grok Build version does not support PlanMaxx's isolated, disposable session forks.",
+				UnavailableReason: "Grok Build assisted review is unavailable: " + err.Error(),
 			})
 			return nil, nil
 		}
@@ -669,7 +701,7 @@ func tryAttachAgentServices(
 			fmt.Fprintf(stderr, "PlanMaxx assisted actions unavailable: check Claude Code capabilities: %v\n", err)
 			attachUnavailableAgentServices(reviewServer, review.AgentInfo{
 				ID: selection.id, DisplayName: selection.displayName, ContextMode: "unavailable",
-				UnavailableReason: "This Claude Code version does not support PlanMaxx's isolated, non-persistent session forks.",
+				UnavailableReason: "Claude Code assisted review is unavailable: " + err.Error(),
 			})
 			return nil, nil
 		}
@@ -688,7 +720,7 @@ func tryAttachAgentServices(
 
 func validateGrokCapabilities(parent context.Context, cwd string) error {
 	if !grokSandboxSupported(runtime.GOOS) {
-		return fmt.Errorf("Grok Build isolation is unsupported on %s", runtime.GOOS)
+		return fmt.Errorf("Grok Build assisted review requires the macOS or Linux sandbox (current platform: %s)", runtime.GOOS)
 	}
 	ctx, cancel := context.WithTimeout(parent, grokCapabilityCheckTimeout)
 	defer cancel()
@@ -872,6 +904,7 @@ func attachCodexAppServer(ctx context.Context, stderr io.Writer, reviewServer *r
 		var stopOnce sync.Once
 		stop := func() {
 			stopOnce.Do(func() {
+				client.Close()
 				stopAppServerProcess(process.cmd, process.stdin)
 			})
 		}

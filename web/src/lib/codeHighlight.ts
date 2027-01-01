@@ -1,3 +1,4 @@
+import { closesFence, fenceMarker, type FenceMarker } from "./fences";
 import { createHighlighterCore } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 import typescript from "@shikijs/langs/typescript";
@@ -53,20 +54,26 @@ const highlighter = createHighlighterCore({
 export function codeBlocks(plan: string): CodeBlock[] {
   const blocks: CodeBlock[] = [];
   const lines = plan.split(/\r?\n/);
-  let open: { language: string; startLine: number; lines: string[] } | null = null;
-
-  for (let index = 0; index < lines.length; index += 1) {
-    const fence = /^\s*```\s*([^\s`]*)/.exec(lines[index]);
-    if (fence) {
-      if (open) {
-        blocks.push(open);
+  let open: { fence: FenceMarker; block: CodeBlock } | null = null;
+  for (let index = 0; index < lines.length; index++) {
+    const candidate = fenceMarker(lines[index]);
+    if (open) {
+      if (closesFence(open.fence, candidate)) {
+        blocks.push(open.block);
         open = null;
       } else {
-        open = { language: fence[1] || "text", startLine: index + 2, lines: [] };
+        open.block.lines.push(lines[index]);
       }
-      continue;
+    } else if (candidate) {
+      open = {
+        fence: candidate,
+        block: { language: candidate.info.split(/\s+/, 1)[0] || "text", startLine: index + 2, lines: [] },
+      };
     }
-    if (open) open.lines.push(lines[index]);
+  }
+  if (open) {
+    if (lines.at(-1) === "") open.block.lines.pop();
+    blocks.push(open.block);
   }
   return blocks;
 }

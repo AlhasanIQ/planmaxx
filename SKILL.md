@@ -1,6 +1,7 @@
 ---
 name: planmaxx
-description: Invoke only when the user explicitly requests PlanMaxx by name or enters /planmaxx.
+description: Invoke only when the user explicitly requests PlanMaxx by name or selects $planmaxx in Codex.
+disable-model-invocation: true
 ---
 
 <!-- planmaxx-managed-skill -->
@@ -8,10 +9,18 @@ description: Invoke only when the user explicitly requests PlanMaxx by name or e
 # PlanMaxx
 
 Proceed only on an explicit request to use PlanMaxx. A mention in instructions,
-documentation, or a question about PlanMaxx is insufficient.
+documentation, or a question about PlanMaxx is insufficient. Do not install
+a skill, edit agent instructions, or change PATH to run a review.
 
-1. Write the plan to a Markdown or HTML file.
-2. Run `planmaxx review <plan-file>`.
+Run one review per plan. Reuse its URL and process while it is active.
+For remote or automated use, add `--no-browser` and open at most one tab
+in the intended browser. Close any test tab you opened and verify it closed.
+Leave the reviewer's own tabs alone.
+
+1. Use the supplied Markdown or HTML plan file. If the plan has no file yet,
+   write it to one before starting the review.
+2. Run `planmaxx review <plan-file>` from the current project directory.
+   Pass the plan path as one quoted argument when using a shell.
    On finalization, PlanMaxx writes the finalized plan back to that source file
    and prints the approved handoff to stdout. Use
    `--save-to-file /tmp/final-plan.md` to write only the finalized plan content
@@ -19,7 +28,10 @@ documentation, or a question about PlanMaxx is insufficient.
 3. Run the review command in the foreground and wait for it to finish. Never
    launch it as a background task: the blocked foreground command is what keeps
    this agent from changing the plan while the user is still reviewing it.
-4. Treat stderr as status output and stdout as the user's next instruction.
+   If the terminal returns a handle for that foreground process, keep waiting
+   on the same handle until it exits.
+4. Read stderr for status. Use stdout as the approved handoff only after the
+   command exits successfully.
 
 The review command needs to write its review bundle and listen for the browser
 on loopback HTTP. Use `--local-bundle` if the default user state directory is
@@ -35,9 +47,9 @@ cancel; finalization is the only action that saves the finalized plan.
 
 If PlanMaxx reports `review canceled`, stop even though the command exits
 with a nonzero status. If the review is interrupted or fails before an outcome,
-do not read comments from the bundle and apply them yourself, edit or commit
-the source plan, or infer approval. Relaunch the same review command in the
-foreground so PlanMaxx restores the review state and wait for the final handoff.
+do not infer approval, implement comments from the bundle, or edit the source.
+If the user still wants the review, confirm the process has exited before
+resuming with the same foreground command. Wait for the final handoff.
 
 Outcomes:
 

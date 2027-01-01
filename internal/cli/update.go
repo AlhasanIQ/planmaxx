@@ -49,7 +49,7 @@ func newUpdateCommand(stdout io.Writer) *cobra.Command {
 			}
 			_, err = fmt.Fprintf(
 				stdout,
-				"Updated PlanMaxx from %s to %s.\nIf you use a copied agent skill, refresh it with `planmaxx skill install --target claude` or `planmaxx skill install --target grok` for a user install, or rerun the matching command with the original `--repo <path>` for a repository install.\n",
+				"Updated PlanMaxx from %s to %s.\nIf you use an agent skill, refresh it with `planmaxx skill install --target <codex|claude|grok>`. Include the original `--repo <path>` for a repository install.\n",
 				status.CurrentVersion,
 				status.LatestVersion,
 			)

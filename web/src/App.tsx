@@ -1,3 +1,4 @@
+import { ReadingTools } from "./components/ReadingTools";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api } from "./api";
 import { TopBar } from "./components/TopBar";
@@ -231,11 +232,11 @@ function useReviewController() {
   // Keyboard shortcuts.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (completion) return;
+      if (completion || e.defaultPrevented || document.querySelector('[role="dialog"]')) return;
       const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
       const editing = tag === "input" || tag === "textarea" || tag === "select";
       if (editing) return;
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         document.getElementById("thread-filter")?.focus();
       }
@@ -774,6 +775,7 @@ function ReviewScreen({ controller }: { controller: ReviewController }) {
       />
 
       <main className={`mx-auto w-full px-4 py-5 ${commentView === "alongside" ? "max-w-[1600px]" : "max-w-[1240px]"}`}>
+        <ReadingTools plan={session.plan} />
         <Plan
           plan={session.plan}
           planFormat={session.planFormat}

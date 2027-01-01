@@ -1,4 +1,6 @@
-import { Marked, type Tokens } from "marked";
+import { decodeHTMLAttribute } from "entities";
+import { closesFence, fenceMarker, type FenceMarker } from "./fences";
+import { Lexer, Tokenizer, Marked, type Tokens } from "marked";
 
 const escapeHTML = (raw: string) =>
   raw
@@ -21,12 +23,13 @@ const inlineMarkdown = new Marked({
     },
     link({ href, title, tokens }: Tokens.Link) {
       const label = this.parser.parseInline(tokens);
-      const normalizedHref = decodeHTMLEntities(href).trim();
+      const normalizedHref = decodeHTMLAttribute(href).trim();
       if (!safeHref(normalizedHref)) {
         return label;
       }
       const titleAttribute = title ? ` title="${escapeHTML(title)}"` : "";
-      return `<a href="${escapeHTML(normalizedHref)}"${titleAttribute}>${label}</a>`;
+      const external = /^https?:/i.test(normalizedHref) ? ' target="_blank" rel="noopener noreferrer"' : "";
+      return `<a href="${escapeHTML(normalizedHref)}"${titleAttribute}${external}>${label}</a>`;
     },
     image({ text }: Tokens.Image) {
       return escapeHTML(text);
@@ -36,35 +39,6 @@ const inlineMarkdown = new Marked({
 
 function renderInlineMarkdown(raw: string): string {
   return inlineMarkdown.parseInline(raw) as string;
-}
-
-function decodeHTMLEntities(raw: string): string {
-  return raw.replace(/&(#x[0-9a-f]+|#\d+|amp|quot|apos|#39|lt|gt);/gi, (_, entity: string) => {
-    const normalized = entity.toLowerCase();
-    if (normalized === "amp") return "&";
-    if (normalized === "quot") return "\"";
-    if (normalized === "apos" || normalized === "#39") return "'";
-    if (normalized === "lt") return "<";
-    if (normalized === "gt") return ">";
-    if (normalized.startsWith("#x")) {
-      return codePointToString(Number.parseInt(normalized.slice(2), 16), `&${entity};`);
-    }
-    if (normalized.startsWith("#")) {
-      return codePointToString(Number.parseInt(normalized.slice(1), 10), `&${entity};`);
-    }
-    return `&${entity};`;
-  });
-}
-
-function codePointToString(value: number, fallback: string): string {
-  if (!Number.isFinite(value)) {
-    return fallback;
-  }
-  try {
-    return String.fromCodePoint(value);
-  } catch {
-    return fallback;
-  }
 }
 
 function safeHref(href: string): boolean {
@@ -99,6 +73,10 @@ export interface LineRender {
   indent?: number; // for list
   sourceIndent?: number; // visual-only HTML source indentation
   marker?: string; // for list (e.g., "-", "1.")
+  tableStart?: number;
+  codeStart?: number;
+  codeLanguage?: string;
+  codeText?: string;
   html: string; // inner HTML for content area
 }
 
@@ -107,32 +85,44 @@ export function renderPlanLines(plan: string): LineRender[] {
   if (lines.length > 1 && lines[lines.length - 1] === "") {
     lines.pop();
   }
-  let inFence = false;
+  const source = lines.join("\n") + "\n";
+  let sourceOffset = 0;
+  let fence: { marker: FenceMarker; start: number; opening: LineRender; body: string[] } | null = null;
   const rendered: LineRender[] = [];
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index];
-    if (line.trim().startsWith("```")) {
-      inFence = !inFence;
-      rendered.push({
-        kind: "code",
-        html: `<span class="text-foreground-muted">${escapeHTML(line)}</span>`,
-      } satisfies LineRender);
+    const lineOffset = sourceOffset;
+    sourceOffset += line.length + 1;
+    const candidate = fenceMarker(line);
+    if (fence) {
+      rendered.push({ kind: "code", codeStart: fence.start, html: escapeHTML(line) });
+      if (closesFence(fence.marker, candidate)) {
+        fence.opening.codeText = fence.body.join("\n");
+        fence = null;
+      } else {
+        fence.body.push(line);
+      }
       continue;
     }
-    if (inFence) {
-      rendered.push({
+    if (candidate) {
+      const opening: LineRender = {
         kind: "code",
-        html: `<span class="font-mono text-[12.5px]">${escapeHTML(line) || "&nbsp;"}</span>`,
-      } satisfies LineRender);
+        codeStart: index + 1,
+        codeLanguage: candidate.info.split(/\s+/, 1)[0] || "Plain text",
+        html: escapeHTML(line),
+      };
+      fence = { marker: candidate, start: index + 1, opening, body: [] };
+      rendered.push(opening);
       continue;
     }
     if (line.trim() === "") {
       rendered.push({ kind: "blank", html: "" } satisfies LineRender);
       continue;
     }
-    const table = tableAt(lines, index);
+    const table = tableAt(lines, index, source, lineOffset);
     if (table) {
-      rendered.push(...table.lines);
+      for (const row of table.lines) rendered.push(row);
+      for (let row = 1; row < table.consumed; row++) sourceOffset += lines[index + row].length + 1;
       index += table.consumed - 1;
       continue;
     }
@@ -158,7 +148,7 @@ export function renderPlanLines(plan: string): LineRender[] {
       rendered.push({
         kind: "heading",
         level,
-        html: `<span class="${sizes[level] ?? sizes[3]}">${inner}</span>`,
+        html: `<h${level} class="${sizes[level] ?? sizes[3]}">${inner}</h${level}>`,
       } satisfies LineRender);
       continue;
     }
@@ -175,7 +165,10 @@ export function renderPlanLines(plan: string): LineRender[] {
     if (listMatch) {
       const indent = listMatch[1].length;
       const marker = listMatch[2];
-      const rest = renderInlineMarkdown(listMatch[3]);
+      const task = /^(\[[ xX]\])(?=\s|$)/.exec(listMatch[3]);
+      const rest = task
+        ? `<span class="plan-task-marker" role="img" aria-label="${task[1] === "[ ]" ? "Incomplete task" : "Completed task"}" data-checked="${task[1] !== "[ ]"}">${task[1]}</span>${renderInlineMarkdown(listMatch[3].slice(task[1].length))}`
+        : renderInlineMarkdown(listMatch[3]);
       const isOrdered = /\d/.test(marker);
       const bullet = isOrdered ? marker : "•";
       const pad = Math.max(0, Math.floor(indent / 2));
@@ -183,7 +176,7 @@ export function renderPlanLines(plan: string): LineRender[] {
         kind: "list",
         indent,
         marker,
-        html: `<span style="padding-left:${pad * 16}px" class="block"><span class="inline-block w-5 text-foreground-muted">${escapeHTML(bullet)}</span>${rest}</span>`,
+        html: `<span style="padding-inline-start:${pad * 16}px" class="plan-list-row"><span class="plan-list-marker text-foreground-muted${isOrdered ? "" : " is-bullet"}">${escapeHTML(bullet)}</span><span class="plan-list-content">${rest}</span></span>`,
       } satisfies LineRender);
       continue;
     }
@@ -192,6 +185,7 @@ export function renderPlanLines(plan: string): LineRender[] {
       html: renderInlineMarkdown(line),
     } satisfies LineRender);
   }
+  if (fence) fence.opening.codeText = fence.body.join("\n");
   return rendered;
 }
 
@@ -269,10 +263,15 @@ function leadingClosingTagCount(line: string): number {
   }
 }
 
-function tableAt(lines: string[], start: number): { consumed: number; lines: LineRender[] } | null {
-  const source = lines.slice(start).join("\n");
-  const first = inlineMarkdown.lexer(source)[0];
-  if (!first || first.type !== "table") return null;
+function tableAt(lines: string[], start: number, source: string, offset: number): { consumed: number; lines: LineRender[] } | null {
+  const delimiter = lines[start + 1];
+  if (!delimiter || !/^[ |:\-]+$/.test(delimiter) || !/[:|]/.test(delimiter)) return null;
+  // Verify the prefix without tokenizing the whole document suffix.
+  if (inlineMarkdown.lexer(lines[start] + "\n" + delimiter)[0]?.type !== "table") return null;
+  const tokenizer = new Tokenizer();
+  new Lexer({ gfm: true, tokenizer });
+  const first = tokenizer.table(source.slice(offset));
+  if (!first) return null;
 
   const columns = first.header.length;
   if (columns === 0) return null;
@@ -281,15 +280,16 @@ function tableAt(lines: string[], start: number): { consumed: number; lines: Lin
   // a table row and drops otherwise-valid tables. GFM tables are one header,
   // one delimiter, and one source line per parsed row.
   const consumed = first.rows.length + 2;
-  if (consumed > lines.length-start) return null;
+  if (consumed > lines.length - start) return null;
 
   return {
     consumed,
     lines: [
-      { kind: "table-header", html: tableMarkup(first.header, columns, "header", lines[start]) },
-      { kind: "table-divider", html: tableDividerMarkup(columns, lines[start + 1]) },
+      { kind: "table-header", tableStart: start + 1, html: tableMarkup(first.header, columns, "header", lines[start]) },
+      { kind: "table-divider", tableStart: start + 1, html: tableDividerMarkup(columns, lines[start + 1]) },
       ...first.rows.map((cells: Tokens.TableCell[], rowIndex: number) => ({
         kind: "table-row" as const,
+        tableStart: start + 1,
         html: tableMarkup(cells, columns, "body", lines[start + rowIndex + 2]),
       })),
     ],
@@ -297,7 +297,6 @@ function tableAt(lines: string[], start: number): { consumed: number; lines: Lin
 }
 
 function tableMarkup(cells: Tokens.TableCell[], columns: number, rowKind: "header" | "body", sourceLine: string): string {
-  const grid = `repeat(${columns}, minmax(9rem, 1fr))`;
   const ranges = tableCellSourceRanges(sourceLine, columns);
   const cellsHTML = cells.map((cell, index) => {
     const alignment = cell.align ? ` is-${cell.align}` : "";
@@ -305,13 +304,16 @@ function tableMarkup(cells: Tokens.TableCell[], columns: number, rowKind: "heade
     const source = sourceLine.slice(range.start, range.end);
     return `<span class="plan-table-cell${alignment}" data-source-start="${range.start}" data-source-text="${escapeHTML(source)}">${renderInlineMarkdown(cell.text)}</span>`;
   }).join("");
-  return `<span class="plan-table-row is-${rowKind}" data-source-length="${sourceLine.length}" style="grid-template-columns:${grid};min-width:${columns * 144}px">${cellsHTML}</span>`;
+  return tableRowMarkup(cellsHTML, columns, rowKind, sourceLine.length);
 }
 
 function tableDividerMarkup(columns: number, sourceLine: string): string {
-  const grid = `repeat(${columns}, minmax(9rem, 1fr))`;
-  const cells = Array.from({ length: columns }, () => "<span class=\"plan-table-divider-cell\" aria-hidden=\"true\">&nbsp;</span>").join("");
-  return `<span class="plan-table-row is-divider" data-source-length="${sourceLine.length}" style="grid-template-columns:${grid};min-width:${columns * 144}px">${cells}</span>`;
+  const cells = Array.from({ length: columns }, () => "<span class=\"plan-table-divider-cell\" aria-hidden=\"true\"></span>").join("");
+  return tableRowMarkup(cells, columns, "divider", sourceLine.length);
+}
+
+function tableRowMarkup(cells: string, columns: number, kind: "header" | "body" | "divider", sourceLength: number): string {
+  return `<span class="plan-table-row is-${kind}" data-source-length="${sourceLength}" style="grid-template-columns:repeat(${columns}, minmax(9rem, 1fr));min-width:${columns * 9}rem">${cells}</span>`;
 }
 
 function tableCellSourceRanges(sourceLine: string, count: number): Array<{ start: number; end: number }> {

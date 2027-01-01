@@ -1,3 +1,5 @@
+import "./document.css";
+import { CodeBlockControls } from "./CodeBlockControls";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Code2, Columns2, Eye, GitCompareArrows, ListTree, Loader2, MessageSquarePlus, Search, Sparkles } from "lucide-react";
 import { renderPlanLines, renderSourceLines } from "../lib/markdown";
@@ -7,7 +9,7 @@ import type { Anchor, ChangeView, DocumentSnapshot, PendingProposalSummary, Plan
 import { anchorLabel, anchorTouchesLine } from "../lib/anchors";
 import { inlineCommentComposerPlacement } from "../lib/commentPlacement";
 import { comparisonGutterValues, comparisonLineIdentity, proposalLineIdentity } from "../lib/comparisonLines";
-import { highlightCodeBlocks, highlightHTMLSource, type HighlightToken } from "../lib/codeHighlight";
+import type { HighlightToken } from "../lib/codeHighlight";
 import { documentOutline, type OutlineItem } from "../lib/documentOutline";
 import { reviewScrollBehavior } from "../lib/reviewNavigation";
 import { groupSideAnswersByThread, threadsByAnchorEnd, threadsByBackendPlacement, visibleThreads } from "../lib/threadPlacement";
@@ -154,7 +156,6 @@ export const ReviewDocument = memo(function ReviewDocument({
   const [htmlPreviewRailOffset, setHTMLPreviewRailOffset] = useState(0);
   const renderLines = planFormat === "html" ? renderSourceLines : renderPlanLines;
   const lines = useMemo(() => renderLines(plan), [plan, renderLines]);
-  const highlightedCode = useHighlightedCode(plan, planFormat, theme);
 	const activeChange = proposal ? proposalChange : comparison;
   const outlineItems = useMemo(
     () => documentOutline(activeChange ? snapshotRenderText(activeChange.after) : plan, planFormat),
@@ -237,12 +238,27 @@ export const ReviewDocument = memo(function ReviewDocument({
   }, []);
   const [htmlView, setHTMLView] = useState<"preview" | "source">("preview");
   const showHTMLPreview = planFormat === "html" && htmlView === "preview" && !proposal && !comparison;
+  const highlightLines = activeChange ? comparisonBeforeLines : lines;
+  const highlightSource = activeChange ? snapshotRenderText(activeChange.before) : plan;
+  const hasCode = useMemo(() => highlightLines.some((line) => line.codeLanguage !== undefined), [highlightLines]);
+  const highlightedCode = useHighlightedCode(highlightSource, planFormat, theme, !showHTMLPreview && (planFormat === "html" || hasCode));
+  const [unwrappedCode, setUnwrappedCode] = useState<ReadonlySet<number>>(() => new Set());
   const sideAnswersByThread = useMemo(() => groupSideAnswersByThread(sideAnswers), [sideAnswers]);
   const displayedThreads = useMemo(
     () => visibleThreads(threads, sideAnswers, commentFilter, focusedThreadId),
     [commentFilter, focusedThreadId, sideAnswers, threads],
   );
 	const activeDisplayedThreads = useMemo(() => displayedThreads.filter((thread) => thread.bucket === "active"), [displayedThreads]);
+  const reviewStops = useMemo<ReviewStop[]>(() => {
+    if (activeChange) return activeChange.reviewStops;
+    if (showHTMLPreview || activeDisplayedThreads.length < 2) return [];
+    return [...activeDisplayedThreads]
+      .sort((a, b) => a.anchor.startLine - b.anchor.startLine || a.anchor.endLine - b.anchor.endLine)
+      .map(({ id, anchor }) => ({
+        id, kind: "comment", threadId: id, rowId: `line-${anchor.startLine}`,
+        rowIndex: anchor.startLine - 1, afterStart: anchor.startLine, afterEnd: anchor.endLine,
+      }));
+  }, [activeChange, activeDisplayedThreads, showHTMLPreview]);
   const activeDisplayedThreadIDs = useMemo(() => new Set(activeDisplayedThreads.map((thread) => thread.id)), [activeDisplayedThreads]);
   const htmlPreviewLayoutByID = useMemo(
     () => new Map(htmlPreviewLayout.targets.map((target) => [target.id, target])),
@@ -352,8 +368,7 @@ export const ReviewDocument = memo(function ReviewDocument({
 
   function handlePointerUp(e: React.PointerEvent<HTMLElement>) {
     if (disabled || submittingDraft) return;
-    if ((e.target as HTMLElement | null)?.closest(".inline-comment-composer")) return;
-    if ((e.target as HTMLElement | null)?.closest(".draft-boundary-handle")) return;
+    if ((e.target as Element | null)?.closest(".inline-comment-composer, .draft-boundary-handle, .plan-code-controls")) return;
     const selection = window.getSelection();
     const selectionDraft = draftFromSelection(selection);
     if (!selectionDraft) return;
@@ -689,12 +704,15 @@ export const ReviewDocument = memo(function ReviewDocument({
     setHTMLPreviewLayout(layout);
   }, []);
 
+  const focusLineThread = useCallback((threadId: string) => activateHTMLPreviewThread(threadId, "preview"), [activateHTMLPreviewThread]);
+
   return (
-    <div className={`plan-with-comment-rail is-${commentView === "alongside" && (!showHTMLPreview || activeDisplayedThreads.length > 0) ? "alongside" : "inline"}${showHTMLPreview ? " has-html-preview" : ""}${activeChange ? " has-review-navigation" : ""}`}>
+    <div className={`plan-with-comment-rail is-${commentView === "alongside" && (!showHTMLPreview || activeDisplayedThreads.length > 0) ? "alongside" : "inline"}${showHTMLPreview ? " has-html-preview" : ""}${reviewStops.length ? " has-review-navigation" : ""}`}>
     <article
       ref={articleRef}
       className="plan-markdown relative overflow-hidden rounded-[var(--radius-card)] border border-border bg-surface-elevated shadow-[var(--shadow-soft)]"
       onPointerUp={handlePointerUp}
+      onScrollCapture={syncDocumentScroll}
     >
       <header className="plan-comment-toolbar">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -746,6 +764,9 @@ export const ReviewDocument = memo(function ReviewDocument({
             id="thread-filter"
             type="search"
             className="field h-8 py-1 pl-7 text-xs"
+            aria-label="Filter comments"
+            aria-keyshortcuts="Control+Shift+k Meta+Shift+k"
+            title="Filter comments (Ctrl or ⌘ Shift K)"
             placeholder="Filter comments"
             value={commentFilter}
             onChange={(event) => onCommentFilterChange(event.target.value)}
@@ -915,6 +936,8 @@ export const ReviewDocument = memo(function ReviewDocument({
 	        {!showHTMLPreview ? displayRows.map((row, idx) => {
           const lineNumber = row.anchorLineNumber;
           const line = row.line;
+          const wrap = line.codeStart !== undefined && !unwrappedCode.has(line.codeStart);
+          const scrollGroup = !activeChange && line.tableStart !== undefined ? "table-" + line.tableStart : undefined;
           const isProposedLine = Boolean(proposal && row.diffKind === "add");
           const isHistoricalLine = Boolean(comparison && row.diffKind === "remove");
           const commentable = !isHistoricalLine && lineNumber !== undefined;
@@ -936,6 +959,21 @@ export const ReviewDocument = memo(function ReviewDocument({
                     : undefined
                 }
               >
+                {!activeChange && line.codeLanguage && line.codeText !== undefined && line.codeStart !== undefined ? (
+                  <CodeBlockControls
+                    key={line.codeLanguage}
+                    language={line.codeLanguage}
+                    text={line.codeText}
+                    wrap={wrap}
+                    onWrap={() => setUnwrappedCode((current) => {
+                      const next = new Set(current);
+                      const start = line.codeStart!;
+                      if (next.has(start)) next.delete(start);
+                      else next.add(start);
+                      return next;
+                    })}
+                  />
+                ) : null}
                 <div
                   data-line={commentable ? lineNumber : undefined}
 				  data-comment-placement={commentPlacement}
@@ -994,10 +1032,15 @@ export const ReviewDocument = memo(function ReviewDocument({
 					html={line.html}
 					lineNumber={commentable ? lineNumber : undefined}
                     isTableRow={line.kind === "table-header" || line.kind === "table-divider" || line.kind === "table-row"}
+                    scrollGroup={scrollGroup}
+                    scrollLabel={scrollGroup && line.kind === "table-header" ? "Scroll table horizontally" : undefined}
+                    codeWrap={line.codeStart === undefined ? undefined : wrap}
                     sourceIndent={planFormat === "html" ? line.sourceIndent : undefined}
                     anchoredThreadId={anchoredThreadId}
-                    codeTokens={isProposedLine || lineNumber === undefined ? undefined : highlightedCode.get(lineNumber)}
-                    onFocusThread={(threadId) => activateHTMLPreviewThread(threadId, "preview")}
+                    codeTokens={row.diffKind === "context" && line.kind === "code"
+                      ? highlightedCode.get(row.beforeLineNumber ?? row.displayLineNumber)
+                      : undefined}
+                    onFocusThread={focusLineThread}
                   />
                 </div>
 
@@ -1143,11 +1186,11 @@ export const ReviewDocument = memo(function ReviewDocument({
         })}
       </aside>
     ) : null}
-    <DocumentOutline items={outlineItems} onNavigate={navigateToOutline} />
-    {activeChange ? (
+    <DocumentOutline threads={activeChange ? [] : activeDisplayedThreads} items={outlineItems} onNavigate={navigateToOutline} />
+    {reviewStops.length > 0 ? (
       <ReviewNavigator
-        identity={`${activeChange.baseId}:${activeChange.targetId}`}
-        stops={activeChange.reviewStops}
+        identity={activeChange ? `${activeChange.baseId}:${activeChange.targetId}` : "discussion"}
+        stops={reviewStops}
         onFocusThread={onFocusThread}
         onActiveChange={setActiveReviewStop}
       />
@@ -1362,23 +1405,51 @@ function HTMLPlanPreview({
   );
 }
 
-function useHighlightedCode(plan: string, format: PlanFormat, theme: "light" | "dark") {
-  const [highlighted, setHighlighted] = useState<Map<number, HighlightToken[]>>(new Map());
+const tableScrollPositions = new WeakMap<HTMLElement, Map<string, number>>();
+
+function syncDocumentScroll(event: React.UIEvent<HTMLElement>) {
+  const source = event.target;
+  if (!(source instanceof HTMLElement) || !source.dataset.documentScrollGroup) return;
+  const group = source.dataset.documentScrollGroup;
+  const left = source.scrollLeft;
+  let positions = tableScrollPositions.get(event.currentTarget);
+  if (!positions) {
+    positions = new Map();
+    tableScrollPositions.set(event.currentTarget, positions);
+  }
+  if (positions.get(group) === left) return;
+  positions.set(group, left);
+  for (const row of event.currentTarget.querySelectorAll<HTMLElement>(`[data-document-scroll-group="${group}"]`)) {
+    if (row !== source && row.scrollLeft !== left) row.scrollLeft = left;
+  }
+}
+
+const noHighlightTokens = new Map<number, HighlightToken[]>();
+
+function useHighlightedCode(plan: string, format: PlanFormat, theme: "light" | "dark", enabled: boolean) {
+  const [highlighted, setHighlighted] = useState<{
+    plan: string; format: PlanFormat; theme: "light" | "dark"; tokens: Map<number, HighlightToken[]>;
+  } | null>(null);
 
   useEffect(() => {
+    if (!enabled) return;
     let current = true;
-    const highlight = format === "html"
-      ? highlightHTMLSource(plan, theme)
-      : highlightCodeBlocks(plan, theme);
-    void highlight.then((next) => {
-      if (current) setHighlighted(next);
+    void import("../lib/codeHighlight").then(async ({ highlightCodeBlocks, highlightHTMLSource }) => {
+      if (!current) return;
+      const tokens = await (format === "html"
+        ? highlightHTMLSource(plan, theme)
+        : highlightCodeBlocks(plan, theme));
+      if (current) setHighlighted({ plan, format, theme, tokens });
+    }).catch(() => {
+      // The escaped source remains usable when the grammar bundle fails to load.
     });
     return () => {
       current = false;
     };
-  }, [format, plan, theme]);
+  }, [enabled, format, plan, theme]);
 
-  return highlighted;
+  return highlighted?.plan === plan && highlighted.format === format && highlighted.theme === theme
+    ? highlighted.tokens : noHighlightTokens;
 }
 
 function InlineCommentComposer({

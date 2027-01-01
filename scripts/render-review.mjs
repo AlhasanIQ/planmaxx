@@ -24,7 +24,7 @@ async function main() {
   await writeFile(planPath, realisticPlan(), "utf8");
   await writeFakeCodex(fakeBinDir);
 
-  const child = spawn("go", ["run", "./cmd/planmaxx", "review", "--no-browser", planPath], {
+  const child = spawn("go", ["run", "./cmd/planmaxx", "review", "--no-browser", "--local-bundle", "--orphan-timeout", "10s", planPath], {
     cwd: root,
     env: {
       ...process.env,
@@ -178,7 +178,7 @@ rl.on("line", (line) => {
   }
   if (request.method === "thread/fork") {
     const forkId = "planmaxx-render-fork-" + (++forkCounter);
-    send({ id, result: { thread: { id: forkId, forkedFromId: params.threadId, ephemeral: true, cwd: params.cwd || process.cwd(), status: { type: "idle" } }, cwd: params.cwd || process.cwd() } });
+    send({ id, result: { thread: { id: forkId, forkedFromId: params.threadId, ephemeral: true, cwd: params.cwd || process.cwd(), status: { type: "idle" } }, cwd: params.cwd || process.cwd(), approvalPolicy: "never", sandbox: { type: "readOnly", networkAccess: false } } });
     return;
   }
   if (request.method === "turn/start") {
@@ -199,7 +199,9 @@ async function renderScreenshots(chromium, url) {
   const renderTheme = process.env.PLANMAXX_RENDER_THEME === "light" ? "light" : "dark";
   let browser;
   try {
-    browser = await chromium.launch();
+    browser = process.env.PM_TEST_DRIVER
+      ? await chromium.connectOverCDP(process.env.PM_TEST_DRIVER)
+      : await chromium.launch();
   } catch (error) {
     throw new Error(
       "Chromium is not installed for Playwright. Run `cd web && bunx playwright install chromium` before rendering.",
@@ -207,8 +209,9 @@ async function renderScreenshots(chromium, url) {
     );
   }
 
+  let page;
   try {
-    const page = await browser.newPage({
+    page = await browser.newPage({
       viewport: { width: 1600, height: 1020 },
       deviceScaleFactor: 2,
     });
@@ -219,13 +222,11 @@ async function renderScreenshots(chromium, url) {
     await page.waitForSelector(".review-navigator", { timeout: 5_000 });
     await page.waitForFunction(() => document.querySelector('button[title="Show threads directly below their anchored range"]')?.getAttribute("aria-pressed") === "true");
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.evaluate(() => { document.querySelector("main").style.zoom = "1.08"; });
     await page.waitForTimeout(250);
     await page.screenshot({
       path: path.join(readmeScreenshotDir, "review-desktop.png"),
       fullPage: false,
     });
-    await page.evaluate(() => { document.querySelector("main").style.zoom = "1"; });
     await page.waitForTimeout(150);
     await page.getByRole("button", { name: "Discard" }).click();
     await page.locator(".inline-proposal-controls").waitFor({ state: "hidden" });
@@ -261,6 +262,7 @@ async function renderScreenshots(chromium, url) {
       fullPage: true,
     });
   } finally {
+    await page?.context().close();
     await browser.close();
   }
 }

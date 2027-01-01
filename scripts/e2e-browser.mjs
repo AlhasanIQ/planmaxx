@@ -4,7 +4,9 @@ const url = process.argv[2];
 const mode = process.argv[3] ?? "proposal";
 if (!url) throw new Error("usage: e2e-browser.mjs <review-url> [standalone|proposal|revision|states|html|markdown-workflows]");
 
-const browser = await chromium.launch({ headless: true });
+const browser = process.env.PM_TEST_DRIVER
+  ? await chromium.connectOverCDP(process.env.PM_TEST_DRIVER)
+  : await chromium.launch({ headless: true });
 const page = await browser.newPage({ colorScheme: "dark" });
 const consoleErrors = [];
 page.on("console", (message) => {
@@ -644,6 +646,7 @@ try {
       /^Rollout controls · line \d+$/,
       /^Safety checks · line \d+$/,
     ]) {
+      if (!(await outline.isVisible())) await page.getByTitle("Browse document sections").click();
       const outlineItem = outline.getByTitle(section);
       const title = await outlineItem.getAttribute("title");
       await outlineItem.click();
@@ -681,6 +684,22 @@ try {
     if (await page.locator(".line-row.is-table-row").count() < 2) throw new Error("Markdown table did not render as table rows");
     if (await page.getByText("flowchart LR", { exact: false }).count() !== 1) throw new Error("Markdown diagram code block disappeared");
 
+    await page.getByRole("button", { name: "Next review item" }).click();
+    await page.locator(".review-navigator-progress").filter({ hasText: "1 / 2" }).waitFor();
+    const wrap = page.getByRole("button", { name: "Wrap code" });
+    await wrap.click();
+    if (await wrap.getAttribute("aria-pressed") !== "false") throw new Error("code wrap did not turn off");
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: async (text) => { window.copiedCode = text; } },
+      });
+    });
+    await page.getByRole("button", { name: "Copy code" }).click();
+    if (await page.evaluate(() => window.copiedCode) !== "flowchart LR\n  Build --> Deploy") {
+      throw new Error("code copy included fences or lost indentation");
+    }
+    await page.evaluate(() => { delete navigator.clipboard; });
     const tableCell = page.getByText("Rollback", { exact: true }).first();
     await tableCell.evaluate((cell) => {
       const text = cell.firstChild;
@@ -821,8 +840,15 @@ try {
     throw new Error("submission actions are enabled while a proposal is pending");
   }
 
-  const outlineTrigger = page.getByTitle("Browse document sections");
-  await outlineTrigger.click();
+  await page.keyboard.press("Control+k");
+  const find = page.getByRole("searchbox", { name: "Find in document" });
+  await find.fill("Filler line");
+  await page.getByText("1 of 35", { exact: true }).waitFor();
+  await find.press("Shift+Enter");
+  await page.getByText("35 of 35", { exact: true }).waitFor();
+  await find.press("Escape");
+  await page.getByRole("searchbox", { name: "Filter sections" }).fill("Regression");
+
   const outline = page.getByRole("navigation", { name: "Document sections" });
   await outline.getByTitle("Regression fixture · line 1").click();
   if (await page.locator('[data-document-line="1"]').count() !== 1) throw new Error("document outline did not map its heading to the current diff row");
@@ -920,5 +946,6 @@ try {
   if (consoleErrors.length) throw new Error(`browser console errors:\n${consoleErrors.join("\n")}`);
   }
 } finally {
+  await page.context().close();
   await browser.close();
 }

@@ -10,7 +10,13 @@ argument-hint: "[plan-file]"
 # PlanMaxx
 
 Proceed only on an explicit request to use PlanMaxx. A mention in instructions,
-documentation, or a question about PlanMaxx is insufficient.
+documentation, or a question about PlanMaxx is insufficient. Do not install
+a skill, edit agent instructions, or change PATH to run a review.
+
+Run one review per plan. Reuse its URL and process while it is active.
+For remote or automated use, add `--no-browser` and open at most one tab
+in the intended browser. Close any test tab you opened and verify it closed.
+Leave the reviewer's own tabs alone.
 
 1. Use the supplied Markdown or HTML plan file. If the plan has no file yet,
    write it to one before starting the review.
@@ -28,14 +34,18 @@ documentation, or a question about PlanMaxx is insufficient.
 3. Run the review command in the foreground and wait for it to finish. Never
    launch it as a background task: the blocked foreground command is what keeps
    this agent from changing the plan while the user is still reviewing it.
+   If the terminal returns a handle for that foreground process, keep waiting
+   on the same handle until it exits.
    Request a foreground tool timeout of at least 600000 milliseconds if available.
-4. Treat stderr as status output and stdout as the user's next instruction.
+4. Read stderr for status. Use stdout as the approved handoff only after the
+   command exits successfully.
 
 Applying proposals updates PlanMaxx's review state. No plan file is written on
 cancel; finalization is the only action that saves the finalized plan.
 
 If PlanMaxx reports `review canceled`, stop even though the command exits
 with a nonzero status. If the review is interrupted or fails before an outcome,
+and the user still wants the review,
 leave the source plan alone and relaunch the same command in the foreground to
 restore the review state. Wait for an explicit final handoff before applying
 any review feedback.

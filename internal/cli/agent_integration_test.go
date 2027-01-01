@@ -401,6 +401,21 @@ func TestAttachGrokServicesPublishesServerAuthoritativeCapabilities(t *testing.T
 	}
 }
 
+func TestAttachInvalidAmbientSessionKeepsPlainReviewAvailable(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "invalid")
+	t.Setenv("PLANMAXX_AGENT", "")
+	server := review.NewServer(session.New("plan-1", "# Plan"))
+	var stderr bytes.Buffer
+	cleanup, err := tryAttachAgentServices(context.Background(), &stderr, server, agentAuto, "", "", "")
+	if err != nil || cleanup != nil {
+		t.Fatalf("attach result hasCleanup=%t err=%v", cleanup != nil, err)
+	}
+	state := readAgentState(t, server)
+	if state.Available || state.ID != agentClaude || !strings.Contains(state.UnavailableReason, "CLAUDE_CODE_SESSION_ID") {
+		t.Fatalf("unexpected unavailable state: %+v", state)
+	}
+}
+
 func TestAttachGrokUnavailableCases(t *testing.T) {
 	t.Run("missing session", func(t *testing.T) {
 		t.Setenv("GROK_SESSION_ID", "")

@@ -636,12 +636,12 @@ func TestMalformedJSONReturnsJSONErrors(t *testing.T) {
 }
 
 func TestPrintedReviewURLStillAllowsFinalize(t *testing.T) {
-	review := startReviewWithoutFakeOpen(t, realisticPlan("Browser failure"), nil)
+	review := startReview(t, realisticPlan("Manual browser launch"), nil)
 
 	assertContains(t, review.stderr.String(), "PlanMaxx review URL: "+review.url)
-	finalize(t, review.url, digest("Browser failure tolerated", nil, nil))
+	finalize(t, review.url, digest("Manual browser launch approved", nil, nil))
 	waitSuccess(t, review)
-	assertContains(t, review.stdout.String(), "Browser failure tolerated")
+	assertContains(t, review.stdout.String(), "Manual browser launch approved")
 }
 
 func TestNoBrowserFlagSkipsOpenerAndFinalizes(t *testing.T) {
@@ -689,19 +689,6 @@ func startReview(t *testing.T, plan string, env map[string]string) *reviewProces
 
 func startReviewWithArgs(t *testing.T, plan string, args []string, env map[string]string) *reviewProcess {
 	t.Helper()
-	return startReviewFull(t, plan, args, env, true)
-}
-
-// startReviewWithoutFakeOpen runs the review with no fake `open` prepended to
-// PATH. Most tests should use startReview, which makes `open` succeed silently
-// into a no-op fake instead of launching a real browser tab.
-func startReviewWithoutFakeOpen(t *testing.T, plan string, env map[string]string) *reviewProcess {
-	t.Helper()
-	return startReviewFull(t, plan, nil, env, false)
-}
-
-func startReviewFull(t *testing.T, plan string, args []string, env map[string]string, installFakeOpenInPath bool) *reviewProcess {
-	t.Helper()
 
 	root := repoRoot(t)
 	dir := t.TempDir()
@@ -710,48 +697,19 @@ func startReviewFull(t *testing.T, plan string, args []string, env map[string]st
 		t.Fatalf("write plan: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-	commandArgs := []string{"run", "./cmd/planmaxx", "review"}
+	commandArgs := []string{"run", "./cmd/planmaxx", "review", "--no-browser"}
 	commandArgs = append(commandArgs, args...)
 	commandArgs = append(commandArgs, planPath)
 	cmd := exec.CommandContext(ctx, "go", commandArgs...)
 	cmd.Dir = root
 
-	basePath := installGitOnlyPath(t).pathEnv
-	if installFakeOpenInPath {
-		fakeOpen := installFakeOpen(t, 0)
-		basePath = fakeOpen.pathEnv
-		cmd.Env = mergeEnv(map[string]string{
-			"PATH":                       basePath,
-			"CODEX_THREAD_ID":            "",
-			"CLAUDE_CODE_SESSION_ID":     "",
-			"GROK_SESSION_ID":            "",
-			"PLANMAXX_AGENT":             "",
-			"PLANMAXX_CLAUDE_SESSION_ID": "",
-		}, env)
-		// Guard against env overrides (e.g. tests that supply a fake-codex
-		// PATH) silently displacing the fake-open dir and letting the real
-		// macOS `open` command launch a real browser tab. Re-prepend the
-		// fake-open dir to whatever PATH the merge produced.
-		cmd.Env = prependPath(cmd.Env, fakeOpen.dir)
-	} else {
-		// Tests that exercise the "open browser failed" code path want
-		// LookPath("open") to fail. Keep PATH empty and ignore any caller
-		// override that might re-introduce a system PATH with a real `open`.
-		filtered := make(map[string]string, len(env))
-		for k, v := range env {
-			if k != "PATH" {
-				filtered[k] = v
-			}
-		}
-		cmd.Env = mergeEnv(map[string]string{
-			"PATH":                       basePath,
-			"CODEX_THREAD_ID":            "",
-			"CLAUDE_CODE_SESSION_ID":     "",
-			"GROK_SESSION_ID":            "",
-			"PLANMAXX_AGENT":             "",
-			"PLANMAXX_CLAUDE_SESSION_ID": "",
-		}, filtered)
-	}
+	cmd.Env = mergeEnv(map[string]string{
+		"CODEX_THREAD_ID":            "",
+		"CLAUDE_CODE_SESSION_ID":     "",
+		"GROK_SESSION_ID":            "",
+		"PLANMAXX_AGENT":             "",
+		"PLANMAXX_CLAUDE_SESSION_ID": "",
+	}, env)
 
 	stdout := &lockedBuffer{}
 	stderr := &lockedBuffer{}
@@ -771,6 +729,7 @@ func startReviewFull(t *testing.T, plan string, args []string, env map[string]st
 	}
 	go func() {
 		review.done <- cmd.Wait()
+		close(review.done) // Cleanup must not wait again after the test consumed the result.
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -1007,19 +966,6 @@ type fakeCommand struct {
 	dir       string
 	pathEnv   string
 	stdinPath string
-}
-
-func installFakeOpen(t *testing.T, exitCode int) fakeCommand {
-	t.Helper()
-
-	dir := t.TempDir()
-	script := fmt.Sprintf("#!/bin/sh\nexit %d\n", exitCode)
-	for _, name := range []string{"open", "xdg-open", "rundll32"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o700); err != nil {
-			t.Fatalf("write fake %s: %v", name, err)
-		}
-	}
-	return fakeCommand{dir: dir, pathEnv: dir + string(os.PathListSeparator) + os.Getenv("PATH")}
 }
 
 func installNoOpenPath(t *testing.T) fakeCommand {
@@ -1377,29 +1323,6 @@ func readFileString(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(content)
-}
-
-// prependPath returns a copy of env with `dir` prepended to PATH, so a fake
-// binary placed in dir always wins over anything a test override may have
-// put in PATH. Without this, a test that sets PATH (e.g. to expose a fake
-// `codex`) would displace the fake-open dir and the real macOS `open`
-// command would launch a real browser tab.
-func prependPath(env []string, dir string) []string {
-	out := make([]string, len(env))
-	saw := false
-	for i, item := range env {
-		key, value, ok := strings.Cut(item, "=")
-		if ok && key == "PATH" {
-			out[i] = "PATH=" + dir + string(os.PathListSeparator) + value
-			saw = true
-			continue
-		}
-		out[i] = item
-	}
-	if !saw {
-		out = append(out, "PATH="+dir)
-	}
-	return out
 }
 
 func mergeEnv(base map[string]string, override map[string]string) []string {

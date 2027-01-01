@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v0.10.0 - 2027-01-01
+
+- Search the document, filter sections by discussion, and move through
+  comments in source order. Adjust text size and focus mode on desktop or mobile.
+- Read task lists, pan wide tables, and wrap or copy code. Load syntax
+  highlighting only when needed. Avoid repeatedly parsing the rest of a plan
+  when recognizing Markdown tables.
+- Check Codex forks without starting a turn and inspect Claude Code or Grok
+  Build capabilities with `doctor --agent`. Diagnose or snapshot local bundles
+  even if the user state directory is unavailable.
+- Resume interrupted reviews and suppress automatic browser launches with
+  `PLANMAXX_NO_BROWSER=1`. End-to-end tests now explicitly disable the system
+  browser on all platforms.
+- Require explicit skill invocation, install a Codex invocation policy and
+  recognize unmodified v0.9.3 skills during upgrade and removal.
+
 ## v0.9.3 - 2027-01-01
 
 - Require explicit PlanMaxx requests in all skill descriptions and disable

@@ -5,6 +5,7 @@ import {
   ChevronDown,
   EyeOff,
   History,
+  Layers,
   Loader2,
   Monitor,
   Moon,
@@ -72,7 +73,7 @@ export function TopBar(props: Props) {
       <div className="topbar-shell mx-auto flex h-14 max-w-[1600px] items-center gap-3 px-4">
         <div className="flex items-center gap-2.5">
           <span className="grid size-7 place-items-center rounded-md bg-accent text-white font-bold">
-            P
+            <Layers size={18} aria-hidden />
           </span>
           <strong className="text-[15px]">PlanMaxx</strong>
         </div>
@@ -97,7 +98,7 @@ export function TopBar(props: Props) {
           agentAvailable={agentAvailable}
           agentUnavailableReason={agentUnavailableReason}
         />
-        <div className="ml-2 hidden gap-2 sm:flex">
+        <div className="feedback-counts ml-2 hidden gap-2 sm:flex">
           <span
             className="pill pill-go"
             title="Active feedback and included /btw answers used for iteration or approval"
@@ -139,6 +140,7 @@ export function TopBar(props: Props) {
           <button
             type="button"
             className="btn btn-primary topbar-action"
+            aria-label="Finalize"
             onClick={onFinalize}
             disabled={disabled || iterationRunning || finalizeDisabled}
           >

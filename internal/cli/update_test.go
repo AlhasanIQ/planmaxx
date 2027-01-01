@@ -26,7 +26,7 @@ func TestUpdateCommandInstallsLatestRelease(t *testing.T) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	if got := stdout.String(); got != "Updated PlanMaxx from 0.2.0 to 0.3.0.\nIf you use a copied agent skill, refresh it with `planmaxx skill install --target claude` or `planmaxx skill install --target grok` for a user install, or rerun the matching command with the original `--repo <path>` for a repository install.\n" {
+	if got := stdout.String(); got != "Updated PlanMaxx from 0.2.0 to 0.3.0.\nIf you use an agent skill, refresh it with `planmaxx skill install --target <codex|claude|grok>`. Include the original `--repo <path>` for a repository install.\n" {
 		t.Fatalf("unexpected update output %q", got)
 	}
 }

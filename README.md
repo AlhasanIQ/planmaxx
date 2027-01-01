@@ -52,9 +52,9 @@ Update an installed release in place with:
 planmaxx update
 ```
 
-Claude Code and Grok Build skills are copied rather than linked. After an
-update, rerun the matching `planmaxx skill install --target <harness>` command
-with the same user or `--repo` scope.
+After updating PlanMaxx, rerun the matching
+`planmaxx skill install --target <harness>` command in the same user or
+`--repo` scope to refresh the skill and its invocation policy.
 
 Released builds check GitHub for updates at review startup at most once every
 24 hours. If one exists, the final handoff includes a short update notice and
@@ -88,7 +88,9 @@ with `--target claude` and `--target grok` as applicable. Add `--repo <path>`
 for a repository installation. Codex install and removal both clean up the
 legacy managed reminder in `AGENTS.md`.
 
-If you want a discoverable skill, install it separately:
+Install the optional skill to invoke PlanMaxx with `$planmaxx` in Codex or
+`/planmaxx [plan-file]` in Claude Code and Grok Build. Each harness requires an
+explicit invocation.
 
 ```bash
 # Codex
@@ -130,8 +132,9 @@ PlanMaxx launches the documented `codex app-server` stdio integration. If
 Windows resolves a protected app alias, PlanMaxx automatically tries the
 user-owned Codex Desktop runtime. Set `PLANMAXX_CODEX_BIN` or pass
 `--codex-bin <path>` to select a specific CLI. `planmaxx doctor <plan>` checks
-the CLI version, app-server initialization, active thread attachment, review
-processes, and storage health.
+the CLI version, app-server initialization, and whether the active Codex
+thread can be forked for assisted review. It also reports review processes
+and storage health.
 
 When launching a review from sandboxed Codex, the PlanMaxx process needs a
 writable bundle directory and a loopback HTTP listener for the browser. If
@@ -189,6 +192,22 @@ handoff preview makes the final agent context inspectable before approval.
   <img src="docs/screenshots/handoff-preview.png" alt="PlanMaxx handoff preview" width="360">
 </p>
 
+## Reading and navigating a review
+
+| Action | How |
+| --- | --- |
+| Find text | Press `Ctrl+K` or `⌘K`. Enter advances, Shift+Enter goes back, and Escape closes Find. Switch HTML plans to Source first. |
+| Find feedback | Press `Ctrl+Shift+K` or `⌘Shift+K` to focus the comment filter. |
+| Follow a discussion | Use `Alt+↓` and `Alt+↑` to move between comments or changes in the review queue. |
+| Jump to a section | Filter the outline by heading or show only sections with active comments. Press Enter to jump to the first result. |
+| Adjust the reading view | Choose a text size or turn on Focus for a narrower column. The browser remembers these settings for the current origin. |
+| Inspect code and tables | Wrap or copy fenced code. Scroll any wide table row horizontally to move the entire table. |
+
+For scripts or remote terminals, pass `--no-browser` or set
+`PLANMAXX_NO_BROWSER=1`. The review URL appears on stderr. Reuse the running
+review to avoid duplicate tabs. Ctrl+C interrupts the session and keeps its
+bundle. Run the same command again to resume.
+
 ## Review behavior
 
 - Comments attach to exact source lines or text ranges.
@@ -231,11 +250,11 @@ handoff preview makes the final agent context inspectable before approval.
 
 ## Storage tools
 
-Inspect the bundle, active write lock, matching review processes, Codex CLI and
-app-server attachment, and any legacy sidecars or revision stores:
+Inspect the bundle, its write lock, matching review processes, the selected
+agent integration, and any legacy review files.
 
 ```bash
-planmaxx doctor path/to/plan.md
+planmaxx doctor path/to/plan.md --agent auto
 ```
 
 Create a verified, portable copy of the complete review workspace:
@@ -246,8 +265,8 @@ planmaxx snapshot path/to/plan.md --out review-backup.planmaxx
 
 The `export` command is an alias for `snapshot`. Existing destinations require
 `--force`. Legacy files are imported on the next review but are never deleted
-automatically. Both storage commands accept `--bundle <path>` when a review was
-created with a non-default bundle location.
+automatically. Both storage commands accept `--local-bundle` for a bundle
+beside the plan or `--bundle <path>` for a custom bundle location.
 
 ## Privacy
 

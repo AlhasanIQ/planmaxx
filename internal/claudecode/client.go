@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/AlhasanIQ/planmaxx/internal/prompts"
 	"github.com/AlhasanIQ/planmaxx/internal/sectioniter"
@@ -121,6 +122,8 @@ func (c *Client) AskPrompt(ctx context.Context, prompt string) (string, error) {
 	}
 	command.Dir = c.workingDirectory
 	command.Stdin = strings.NewReader(prompt)
+	// Bound the wait if a subprocess inherits one of Claude's pipes.
+	command.WaitDelay = 2 * time.Second
 
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer

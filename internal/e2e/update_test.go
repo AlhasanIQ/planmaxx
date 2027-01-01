@@ -114,7 +114,7 @@ func TestUpdateCommandEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatalf("update failed: %v\nstderr:\n%s", err, stderr)
 		}
-		if stdout != "Updated PlanMaxx from 1.0.0 to 1.1.0.\nIf you use a copied agent skill, refresh it with `planmaxx skill install --target claude` or `planmaxx skill install --target grok` for a user install, or rerun the matching command with the original `--repo <path>` for a repository install.\n" {
+		if stdout != "Updated PlanMaxx from 1.0.0 to 1.1.0.\nIf you use an agent skill, refresh it with `planmaxx skill install --target <codex|claude|grok>`. Include the original `--repo <path>` for a repository install.\n" {
 			t.Fatalf("unexpected stdout %q", stdout)
 		}
 		got, err := os.ReadFile(executable)

@@ -22,6 +22,7 @@ const (
 	skillTargetClaude = "claude"
 	skillTargetGrok   = "grok"
 	skillFileName     = "SKILL.md"
+	codexSkillPolicy  = "policy:\n  allow_implicit_invocation: false\n"
 
 	planmaxxReminderStart = "<!-- planmaxx skill reminder:start -->"
 	planmaxxReminderEnd   = "<!-- planmaxx skill reminder:end -->"
@@ -83,6 +84,11 @@ const (
 )
 
 var legacyManagedSkillHashes = map[string]struct{}{
+	// Stock v0.9.3 skills, before harness-specific invocation policies.
+	"729e182260108ba3fdb37558258dcfa9397dc6c09aa2aee588f2226266ab4636": {},
+	"c922001159bfff083c5011dd7649e54fc3c1ff8524eda039d0abbbdecf4e0ee9": {},
+	"e12152b173e4c496213fc6b85b6db2ede5edb038489a5b82e91c243f7f1ced2c": {},
+
 	// Stock v0.9.1 and v0.9.2 skills, before explicit invocation.
 	"47aff5e8518bf0e090af53a3c8c495b9a75f618c1d28a5f033b1701e6147d5a0": {},
 	"b0f621e0b36b04c0acc1978f91ff488037e9c2b5f7acd5cedd478b07e5b37f31": {},
@@ -288,12 +294,6 @@ func runSkillInstall(opts skillInstallOptions, stderr io.Writer) error {
 		scope = "repo: " + repoRoot
 	}
 	fmt.Fprintf(stderr, "Installing PlanMaxx %s skill (%s mode, %s) from %s\n", target, mode, scope, sourceLabel)
-	installedPath, err := installSkillFile(destination, sourceBytes, sourcePath, linkMode)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(stderr, "Installed %s\n", installedPath)
-
 	for _, file := range extraFiles {
 		changed, err := writeManagedFile(file)
 		if err != nil {
@@ -303,6 +303,12 @@ func runSkillInstall(opts skillInstallOptions, stderr io.Writer) error {
 			fmt.Fprintf(stderr, "Installed %s\n", file.path)
 		}
 	}
+
+	installedPath, err := installSkillFile(destination, sourceBytes, sourcePath, linkMode)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stderr, "Installed %s\n", installedPath)
 
 	if reminderFile != "" {
 		changed, err := removePlanmaxxReminder(reminderFile)
@@ -362,6 +368,8 @@ func runSkillRemove(opts skillRemoveOptions, stderr io.Writer) error {
 		fmt.Fprintf(stderr, "Removed %s\n", targetFile)
 	case skipped:
 		fmt.Fprintf(stderr, "Skipped unmanaged skill at %s\n", targetFile)
+		// Keep the invocation policy for a skill that is still installed.
+		extraFiles = nil
 	default:
 		fmt.Fprintf(stderr, "PlanMaxx skill not found at %s\n", targetFile)
 	}
@@ -589,7 +597,7 @@ func resolveSkillPaths(target string, repoRoot string) (string, string, []manage
 	switch target {
 	case skillTargetCodex:
 		destination, reminderFile, err := resolveCodexSkillPaths(repoRoot)
-		return destination, reminderFile, nil, err
+		return destination, reminderFile, []managedSkillFile{{path: filepath.Join(destination, "agents", "openai.yaml"), content: []byte(codexSkillPolicy)}}, err
 	case skillTargetClaude:
 		destination, err := resolveClaudeSkillPaths(repoRoot)
 		if err != nil {

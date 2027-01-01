@@ -1,3 +1,4 @@
+import { closesFence, fenceMarker, type FenceMarker } from "./fences";
 import type { ChangeRow, PlanFormat } from "../types";
 
 export interface OutlineItem {
@@ -20,18 +21,19 @@ export function outlineRowIdForLine(line: number, rows?: ChangeRow[]): string | 
 function markdownOutline(source: string): OutlineItem[] {
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
   const items: OutlineItem[] = [];
-  let fence: { marker: "`" | "~"; length: number } | null = null;
+  let fence: FenceMarker | null = null;
 
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index];
-    const fenceMatch = /^ {0,3}(`{3,}|~{3,})/.exec(line);
-    if (fenceMatch) {
-      const marker = fenceMatch[1][0] as "`" | "~";
-      if (!fence) fence = { marker, length: fenceMatch[1].length };
-      else if (marker === fence.marker && fenceMatch[1].length >= fence.length) fence = null;
+    const candidate = fenceMarker(line);
+    if (fence) {
+      if (closesFence(fence, candidate)) fence = null;
       continue;
     }
-    if (fence) continue;
+    if (candidate) {
+      fence = candidate;
+      continue;
+    }
 
     const atx = /^ {0,3}(#{1,6})(?:[ \t]+|$)(.*)$/.exec(line);
     if (atx) {

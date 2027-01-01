@@ -30,9 +30,10 @@ type Client struct {
 	// time. The semaphore makes waiting for that slot cancellable.
 	operationSem chan struct{}
 	lines        chan lineResult
+	done         chan struct{}
+	closeOnce    sync.Once
 	startReader  sync.Once
 	nextID       atomic.Int64
-	unusable     atomic.Bool
 }
 
 type InitializeResponse struct {
@@ -82,10 +83,19 @@ func NewClient(reader *bufio.Reader, writer io.Writer) *Client {
 		writer:       writer,
 		operationSem: make(chan struct{}, 1),
 		lines:        make(chan lineResult, 64),
+		done:         make(chan struct{}),
 	}
 	client.operationSem <- struct{}{}
 	client.nextID.Store(1)
 	return client
+}
+
+// Close releases the reader if it is waiting to deliver a queued message.
+// The transport owner must also close the underlying input to unblock reads.
+func (c *Client) Close() {
+	c.closeOnce.Do(func() {
+		close(c.done)
+	})
 }
 
 func (c *Client) Initialize(ctx context.Context) (InitializeResponse, error) {
@@ -197,13 +207,13 @@ func (c *Client) StartTurnAndWait(ctx context.Context, threadID string, prompt s
 		}},
 	}, &result); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			c.unusable.Store(true)
+			c.Close()
 			return "", fmt.Errorf("%w: turn/start was canceled before its turn id could be recovered: %w", ErrClientUnusable, ctxErr)
 		}
 		return "", err
 	}
 	if strings.TrimSpace(result.Turn.ID) == "" {
-		c.unusable.Store(true)
+		c.Close()
 		return "", fmt.Errorf("%w: turn/start response is missing a turn id", ErrClientUnusable)
 	}
 	answer, err := c.waitForTurnAnswerLocked(ctx, threadID, result.Turn.ID)
@@ -221,7 +231,7 @@ func (c *Client) StartTurnAndWait(ctx context.Context, threadID string, prompt s
 	cleanupCtx, cancel := context.WithTimeout(context.Background(), turnInterruptTimeout)
 	defer cancel()
 	if cleanupErr := c.interruptTurnAndDrainLocked(cleanupCtx, threadID, result.Turn.ID); cleanupErr != nil {
-		c.unusable.Store(true)
+		c.Close()
 		return "", fmt.Errorf("%w: clean up canceled app-server turn after %v: %w", ErrClientUnusable, ctx.Err(), cleanupErr)
 	}
 	return "", ctx.Err()
@@ -356,13 +366,13 @@ func (c *Client) acquireOperation(ctx context.Context) (func(), error) {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-c.operationSem:
-		if c.unusable.Load() {
+		select {
+		case <-c.done:
 			c.operationSem <- struct{}{}
 			return nil, ErrClientUnusable
+		default:
+			return func() { c.operationSem <- struct{}{} }, nil
 		}
-		return func() {
-			c.operationSem <- struct{}{}
-		}, nil
 	}
 }
 
@@ -374,6 +384,8 @@ func (c *Client) nextLine(ctx context.Context) ([]byte, error) {
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
+	case <-c.done:
+		return nil, ErrClientUnusable
 	case result, ok := <-c.lines:
 		if !ok {
 			return nil, io.EOF
@@ -389,11 +401,14 @@ func (c *Client) readLines() {
 	defer close(c.lines)
 	for {
 		line, err := c.reader.ReadBytes('\n')
+		select {
+		case <-c.done:
+			return
+		case c.lines <- lineResult{line: line, err: err}:
+		}
 		if err != nil {
-			c.lines <- lineResult{err: err}
 			return
 		}
-		c.lines <- lineResult{line: line}
 	}
 }
 

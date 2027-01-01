@@ -164,37 +164,8 @@ install_binary() {
 }
 
 install_codex_skill() {
-  local skill_dir skill_file skill_url skill_tmp
-
-  if "$BIN_PATH" skill install --help >/dev/null 2>&1; then
-    "$BIN_PATH" skill install ||
-      die "the installed PlanMaxx binary could not install the Codex skill"
-    return
-  fi
-
-  log "Installed binary does not support skill installation; installing the Codex skill directly."
-  skill_dir="${HOME}/.agents/skills/planmaxx"
-  skill_file="${skill_dir}/SKILL.md"
-  skill_url="${BASE_URL}/SKILL.md"
-
-  mkdir -p "$skill_dir"
-  download_to_file "$skill_url" "${TMPDIR_PLANMAXX}/SKILL.md"
-  verify_checksum "${TMPDIR_PLANMAXX}/SKILL.md" "$CHECKSUMS"
-  if [[ -L "$skill_file" ]]; then
-    die "refusing to overwrite unmanaged skill: ${skill_file}"
-  fi
-  if [[ -e "$skill_file" ]] && ! cmp -s "${TMPDIR_PLANMAXX}/SKILL.md" "$skill_file"; then
-    die "refusing to overwrite unmanaged skill: ${skill_file}"
-  fi
-  skill_tmp="$(mktemp "${skill_dir}/.SKILL.md.tmp.XXXXXX")"
-  if command -v install >/dev/null 2>&1; then
-    install -m 0644 "${TMPDIR_PLANMAXX}/SKILL.md" "$skill_tmp"
-  else
-    cp "${TMPDIR_PLANMAXX}/SKILL.md" "$skill_tmp"
-    chmod 0644 "$skill_tmp"
-  fi
-  mv -f "$skill_tmp" "$skill_file"
-  log "Installed ${skill_file}"
+  "$BIN_PATH" skill install ||
+    die "the installed PlanMaxx binary could not install the Codex skill"
 }
 
 install_claude_skill() {
@@ -311,7 +282,7 @@ case "$INSTALL_CODEX_SKILL" in
     fi
     ;;
   0|false|FALSE|no|NO|"")
-    log "Optional Codex skill not installed. To enable automatic plan review later, run: ${BIN_PATH} skill install"
+    log "Optional Codex skill not installed. To install it later, run: ${BIN_PATH} skill install"
     ;;
   *)
     die "invalid PLANMAXX_INSTALL_CODEX_SKILL value: ${INSTALL_CODEX_SKILL} (expected 1/0, true/false, yes/no)"

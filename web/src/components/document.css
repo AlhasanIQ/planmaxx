@@ -1,0 +1,117 @@
+.plan-markdown .line-content a {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: .16em;
+}
+
+.plan-markdown .line-content[data-document-scroll-group] {
+  overscroll-behavior-inline: contain;
+}
+
+.plan-markdown .line-content[data-document-scroll-group]:not([tabindex]) {
+  scrollbar-width: none;
+}
+
+.plan-markdown .plan-table-row {
+  border-left: 0;
+}
+
+.plan-markdown .plan-table-cell {
+  border-right: 0;
+  padding: .35rem .65rem;
+}
+
+.plan-markdown .plan-table-cell.is-right {
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-markdown .plan-table-row.is-divider .plan-table-divider-cell {
+  height: 1px;
+  border: 0;
+}
+
+.plan-list-row {
+  display: flex;
+  align-items: baseline;
+}
+
+.plan-list-marker {
+  flex: none;
+  min-width: 1.45em;
+  padding-inline-end: .35em;
+}
+
+.plan-list-content {
+  min-width: 0;
+}
+
+.plan-task-marker {
+  display: inline-grid;
+  place-items: center;
+  width: .95rem;
+  height: .95rem;
+  margin-inline-end: .15rem;
+  vertical-align: middle;
+  border: 1px solid var(--color-border-strong);
+  border-radius: .18rem;
+  font-size: 0;
+}
+
+.plan-task-marker[data-checked="true"]::before {
+  content: "";
+  width: .55rem;
+  height: .3rem;
+  border: solid var(--color-accent);
+  border-width: 0 0 2px 2px;
+  transform: translateY(-.07rem) rotate(-45deg);
+}
+
+.plan-markdown .line-content.plan-code {
+  min-height: 1.7em;
+  background: var(--color-surface-muted);
+  font-family: var(--font-mono), monospace;
+  font-size: .8rem;
+  white-space: pre;
+  overflow-x: auto;
+  tab-size: 4;
+}
+
+.plan-markdown .line-content.plan-code.is-wrapped {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.plan-code-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem;
+  padding: .2rem .65rem;
+  color: var(--color-foreground-muted);
+  border-block: 1px solid var(--color-border);
+  font-size: .75rem;
+  user-select: none;
+}
+
+.plan-code-status {
+  flex: 1;
+}
+
+.plan-list-row:has(.plan-task-marker) .plan-list-marker.is-bullet {
+  font-size: 0;
+}
+
+.plan-code-controls textarea {
+  width: 100%;
+  padding: .5rem;
+  font: .8125rem/1.5 var(--font-mono);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: .375rem;
+  white-space: pre;
+}
+
+.plan-code-controls [aria-pressed="true"] {
+  color: var(--color-accent-strong);
+  background: var(--color-accent-soft);
+}

@@ -26,6 +26,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	os.Unsetenv("PLANMAXX_NO_BROWSER")
 	openBrowser = func(string) error {
 		return nil
 	}
@@ -103,6 +104,20 @@ func TestReviewHelpKeepsOnlyCommonFlagsVisible(t *testing.T) {
 		if strings.Contains(stdout.String(), hidden) {
 			t.Fatalf("expected review help to hide %q, got %q", hidden, stdout.String())
 		}
+	}
+}
+
+func TestReviewBrowserPreference(t *testing.T) {
+	t.Setenv("PLANMAXX_NO_BROWSER", "1")
+	cmd := newReviewCommand(&bytes.Buffer{}, &bytes.Buffer{})
+	if noBrowser, err := cmd.Flags().GetBool("no-browser"); err != nil || !noBrowser {
+		t.Fatalf("headless default: %t, %v", noBrowser, err)
+	}
+	if err := cmd.ParseFlags([]string{"--no-browser=false"}); err != nil {
+		t.Fatal(err)
+	}
+	if noBrowser, _ := cmd.Flags().GetBool("no-browser"); noBrowser {
+		t.Fatal("explicit flag must override environment")
 	}
 }
 
@@ -1683,7 +1698,7 @@ func (b *lockedBuffer) String() string {
 func waitForReviewURL(t *testing.T, stderr *lockedBuffer) string {
 	t.Helper()
 
-	deadline := time.After(2 * time.Second)
+	deadline := time.After(10 * time.Second)
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
 

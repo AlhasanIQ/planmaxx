@@ -3,8 +3,10 @@ package cli
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -22,6 +24,8 @@ type codexIntegrationReport struct {
 	ThreadID             string
 	ThreadReadable       bool
 	ThreadError          error
+	ForkError            error
+	ForkVerified         bool
 }
 
 var inspectCodexIntegration = diagnoseCodexIntegration
@@ -44,6 +48,7 @@ func diagnoseCodexIntegration(parent context.Context, cwd string, explicit strin
 	defer stopAppServerProcess(process.cmd, process.stdin)
 
 	client := appserver.NewClient(bufio.NewReader(process.stdout), process.stdin)
+	defer client.Close()
 	if _, err := client.Initialize(ctx); err != nil {
 		report.AppServerError = fmt.Errorf("initialize: %w", err)
 		return report
@@ -66,6 +71,11 @@ func diagnoseCodexIntegration(parent context.Context, cwd string, explicit strin
 		return report
 	}
 	report.ThreadReadable = true
+	if _, err := client.ForkThread(ctx, report.ThreadID, cwd); err != nil {
+		report.ForkError = err
+	} else {
+		report.ForkVerified = true
+	}
 	return report
 }
 
@@ -78,9 +88,13 @@ func findRunnableCodexVersion(ctx context.Context, cwd string, explicit string) 
 	for _, candidate := range candidates {
 		command := execCommandContext(ctx, candidate, "--version")
 		command.Dir = cwd
-		output, commandErr := command.CombinedOutput()
+		output, commandErr := command.Output()
 		display := displayCodexCommand(command, candidate)
 		if commandErr != nil {
+			var exitErr *exec.ExitError
+			if errors.As(commandErr, &exitErr) {
+				output = append(output, exitErr.Stderr...)
+			}
 			detail := strings.TrimSpace(string(output))
 			if detail != "" {
 				attempts = append(attempts, fmt.Sprintf("%s: %v (%s)", display, commandErr, detail))

@@ -1,0 +1,173 @@
+.reading-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  margin-block: -0.2rem 0.65rem;
+  color: var(--color-foreground-muted);
+  font-size: 0.8125rem;
+}
+
+.reading-tools-stats {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.reading-tools-stats span {
+  margin-inline: 0.25em;
+}
+
+.reading-tools-controls,
+.reading-find-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.reading-tools-controls {
+  margin-inline-start: auto;
+}
+
+.reading-tools button,
+.reading-tools-size {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: 2rem;
+  padding-inline: 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 0.375rem;
+  white-space: nowrap;
+}
+
+.reading-tools button:not(:disabled):hover,
+.reading-tools-size:hover {
+  background: var(--color-surface-muted);
+  color: var(--color-foreground);
+}
+
+.reading-tools button[aria-expanded="true"],
+.reading-tools button[aria-pressed="true"] {
+  border-color: var(--color-border);
+  background: var(--color-surface-elevated);
+  color: var(--color-accent-strong);
+}
+
+.reading-tools button:focus-visible,
+.reading-tools select:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.reading-tools button:disabled {
+  opacity: 0.45;
+}
+
+.reading-tools-size select {
+  max-width: 7rem;
+  padding-inline: 0.125rem;
+  color: inherit;
+  background: var(--color-surface);
+}
+
+.reading-tools-size > span {
+  font-weight: 600;
+}
+
+.reading-find {
+  position: fixed;
+  z-index: 9;
+  inset-inline-end: 1rem;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  width: min(27rem, calc(100% - 2rem));
+  padding: 0.375rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 0.625rem;
+  background: var(--color-surface-elevated);
+  box-shadow: var(--shadow-pop);
+}
+
+.reading-find-field {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 8rem;
+  padding-inline: 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.375rem;
+  background: var(--color-surface);
+}
+
+main:has(.review-navigator) .reading-find {
+  bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 4.5rem);
+}
+
+.reading-find-field:focus-within {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 1px var(--color-accent);
+}
+
+.reading-find-field svg {
+  flex: none;
+}
+
+.reading-find-field input {
+  width: 100%;
+  min-width: 0;
+  height: 2rem;
+  color: var(--color-foreground);
+  font-size: 1rem;
+  outline: none;
+}
+
+.reading-find-controls {
+  margin-inline-start: auto;
+}
+
+.reading-find-count {
+  padding-inline: 0.25rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.reading-find-note {
+  width: 100%;
+  padding: 0.125rem 0.5rem 0.25rem;
+}
+
+.line-row.reading-find-target {
+  border-left-color: var(--color-accent);
+  background-color: color-mix(in srgb, var(--color-accent) 8%, transparent);
+}
+
+::highlight(planmaxx-find) {
+  background-color: var(--color-warning);
+  color: var(--color-surface-elevated);
+}
+
+main[data-reading-size="0"] { --reading-font-size: 0.8125rem; }
+main[data-reading-size="2"] { --reading-font-size: 1rem; }
+main[data-reading-size="3"] { --reading-font-size: 1.125rem; }
+
+main[data-reading-size] .plan-markdown .line-content {
+  font-size: var(--reading-font-size, 14px);
+}
+
+main.reading-focus {
+  max-width: 56rem;
+}
+
+main.reading-focus:has(.plan-with-comment-rail.is-alongside) {
+  max-width: 76rem;
+}
+
+main.reading-focus .plan-markdown .line-content {
+  line-height: 1.85;
+}

@@ -26,24 +26,32 @@ type planStoragePaths struct {
 	legacyStores  []string
 }
 
-func resolvePlanStoragePaths(planArg string) (planStoragePaths, error) {
+func resolvePlanStoragePaths(planArg, bundleOverride string, localBundle bool) (planStoragePaths, error) {
+	if localBundle && bundleOverride != "" {
+		return planStoragePaths{}, errors.New("--local-bundle cannot be combined with --bundle")
+	}
 	plan, err := planfile.Load(planArg)
 	if err != nil {
 		return planStoragePaths{}, err
 	}
 	document := review.NewDocument(plan.Path, plan.Markdown)
-	stateRoot, err := userStateDir()
-	if err != nil {
-		return planStoragePaths{}, err
-	}
-	cachePath, err := cacheAutosavePath(document.CanonicalPath)
-	if err != nil {
-		return planStoragePaths{}, err
-	}
 	paths := planStoragePaths{
-		plan: document.CanonicalPath, bundle: review.BundlePath(stateRoot, document.CanonicalPath),
-		legacyJSON:    []string{defaultAutosavePath(document.CanonicalPath), cachePath},
+		plan:          document.CanonicalPath,
+		bundle:        bundleOverride,
+		legacyJSON:    []string{defaultAutosavePath(document.CanonicalPath)},
 		legacyBundles: []string{filepath.Join(filepath.Dir(document.CanonicalPath), ".planmaxx", "revisions.bundle")},
+	}
+	if localBundle {
+		paths.bundle = review.LocalBundlePath(paths.plan)
+	} else if paths.bundle == "" {
+		stateRoot, err := userStateDir()
+		if err != nil {
+			return planStoragePaths{}, err
+		}
+		paths.bundle = review.BundlePath(stateRoot, paths.plan)
+	}
+	if cachePath, err := cacheAutosavePath(paths.plan); err == nil {
+		paths.legacyJSON = append(paths.legacyJSON, cachePath)
 	}
 	if dataDir, err := userDataDir(); err == nil && dataDir != "" {
 		paths.legacyStores = append(paths.legacyStores, filepath.Join(dataDir, "planmaxx", "revisions.git"))
@@ -57,17 +65,20 @@ func resolvePlanStoragePaths(planArg string) (planStoragePaths, error) {
 func newDoctorCommand(stdout io.Writer) *cobra.Command {
 	var bundleOverride string
 	var codexBin string
+	var localBundle bool
+	var agent string
 	cmd := &cobra.Command{
 		Use:   "doctor <plan-file>",
 		Short: "Inspect review storage and agent integration health",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			paths, err := resolvePlanStoragePaths(args[0])
+			selection, selectionErr := resolveAgentSelection(agent, "", "")
+			if selectionErr != nil && selection.id == "" {
+				return selectionErr
+			}
+			paths, err := resolvePlanStoragePaths(args[0], bundleOverride, localBundle)
 			if err != nil {
 				return err
-			}
-			if bundleOverride != "" {
-				paths.bundle = bundleOverride
 			}
 			fmt.Fprintf(stdout, "Plan: %s\nBundle: %s\n", paths.plan, paths.bundle)
 			info, err := review.InspectStorageFile(paths.bundle)
@@ -102,7 +113,7 @@ func newDoctorCommand(stdout io.Writer) *cobra.Command {
 			if processErr != nil {
 				fmt.Fprintf(stdout, "Matching review processes: unavailable (%v)\n", processErr)
 			} else if len(processes) == 0 {
-				fmt.Fprintln(stdout, "Matching review processes: none detected")
+				fmt.Fprintln(stdout, "Matching review processes: none detected by absolute plan path")
 			} else {
 				fmt.Fprintln(stdout, "Matching review processes:")
 				for _, process := range processes {
@@ -111,10 +122,21 @@ func newDoctorCommand(stdout io.Writer) *cobra.Command {
 			}
 
 			cwd, cwdErr := os.Getwd()
-			if cwdErr != nil {
-				fmt.Fprintf(stdout, "Codex CLI: unavailable (read current directory: %v)\n", cwdErr)
+			if selectionErr != nil {
+				printAgentCapabilityReport(stdout, selection, selectionErr)
+			} else if cwdErr != nil {
+				fmt.Fprintf(stdout, "Agent integration: unavailable (read current directory: %v)\n", cwdErr)
 			} else {
-				printCodexIntegrationReport(stdout, inspectCodexIntegration(cmd.Context(), cwd, codexBin, os.Getenv("CODEX_THREAD_ID")))
+				switch selection.id {
+				case agentCodex:
+					printCodexIntegrationReport(stdout, inspectCodexIntegration(cmd.Context(), cwd, codexBin, selection.sessionID))
+				case agentClaude:
+					printAgentCapabilityReport(stdout, selection, validateClaudeCapabilities(cmd.Context(), cwd))
+				case agentGrok:
+					printAgentCapabilityReport(stdout, selection, validateGrokCapabilities(cmd.Context(), cwd))
+				default:
+					fmt.Fprintln(stdout, "Agent integration: skipped (plain review)")
+				}
 			}
 
 			legacy := inspectLegacyStorage(paths)
@@ -142,6 +164,8 @@ func newDoctorCommand(stdout io.Writer) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&bundleOverride, "bundle", "", "inspect this bundle instead of the default plan bundle")
+	cmd.Flags().BoolVar(&localBundle, "local-bundle", false, "inspect <plan-file>.planmaxx beside the plan")
+	cmd.Flags().StringVar(&agent, "agent", agentCodex, "agent integration to check: auto, codex, claude, grok, or none")
 	cmd.Flags().StringVar(&codexBin, "codex-bin", strings.TrimSpace(os.Getenv(codexBinaryEnvironment)), "path to the Codex CLI executable (default: PLANMAXX_CODEX_BIN or PATH)")
 	return cmd
 }
@@ -171,13 +195,34 @@ func printCodexIntegrationReport(stdout io.Writer, report codexIntegrationReport
 	} else if report.ThreadError != nil {
 		fmt.Fprintf(stdout, "Codex thread attachment: unavailable (%v)\n", report.ThreadError)
 	} else if report.ThreadReadable {
-		fmt.Fprintf(stdout, "Codex thread attachment: available (%s)\n", report.ThreadID)
+		fmt.Fprintf(stdout, "Codex source thread: readable (%s)\n", report.ThreadID)
+	}
+	if report.ForkError != nil {
+		fmt.Fprintf(stdout, "Codex disposable fork: unavailable (%v)\n", report.ForkError)
+		fmt.Fprintln(stdout, "Plain review is available with --agent none. For assisted review, invoke PlanMaxx from an existing, saved Codex conversation.")
+	} else if report.ForkVerified {
+		fmt.Fprintln(stdout, "Codex disposable fork: verified (no turn started)")
+	}
+}
+
+func printAgentCapabilityReport(stdout io.Writer, selection agentSelection, err error) {
+	if err != nil {
+		fmt.Fprintf(stdout, "%s CLI capabilities: unavailable (%v)\n", selection.displayName, err)
+		fmt.Fprintln(stdout, "Plain review is available with --agent none.")
+		return
+	}
+	fmt.Fprintf(stdout, "%s CLI capabilities: available\n", selection.displayName)
+	if selection.sessionID == "" {
+		fmt.Fprintln(stdout, "Session identifier: missing. Invoke /planmaxx from the active local session.")
+	} else {
+		fmt.Fprintln(stdout, "Session identifier: present. The disposable fork is checked on the first assisted request.")
 	}
 }
 
 func newSnapshotCommand(stdout io.Writer) *cobra.Command {
 	var out string
 	var force bool
+	var localBundle bool
 	var bundleOverride string
 	cmd := &cobra.Command{
 		Use:     "snapshot <plan-file>",
@@ -185,12 +230,9 @@ func newSnapshotCommand(stdout io.Writer) *cobra.Command {
 		Short:   "Copy the verified review bundle to a portable snapshot",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			paths, err := resolvePlanStoragePaths(args[0])
+			paths, err := resolvePlanStoragePaths(args[0], bundleOverride, localBundle)
 			if err != nil {
 				return err
-			}
-			if bundleOverride != "" {
-				paths.bundle = bundleOverride
 			}
 			if out == "" {
 				return errors.New("--out is required")
@@ -203,6 +245,7 @@ func newSnapshotCommand(stdout io.Writer) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&out, "out", "", "write the verified .planmaxx snapshot here")
+	cmd.Flags().BoolVar(&localBundle, "local-bundle", false, "snapshot <plan-file>.planmaxx beside the plan")
 	cmd.Flags().StringVar(&bundleOverride, "bundle", "", "snapshot this bundle instead of the default plan bundle")
 	cmd.Flags().BoolVar(&force, "force", false, "replace an existing snapshot")
 	return cmd
@@ -218,14 +261,12 @@ func matchingReviewProcesses(planPath string) ([]string, error) {
 		trimmed := strings.TrimSpace(line)
 		comparison := trimmed
 		comparedPlanPath := planPath
-		comparedPlanBase := filepath.Base(planPath)
 		if runtime.GOOS == "windows" {
 			comparison = strings.ToLower(comparison)
 			comparedPlanPath = strings.ToLower(comparedPlanPath)
-			comparedPlanBase = strings.ToLower(comparedPlanBase)
 		}
 		isReview := strings.Contains(comparison, "planmaxx") && strings.Contains(comparison, " review ")
-		if isReview && (strings.Contains(comparison, comparedPlanPath) || strings.Contains(comparison, comparedPlanBase)) {
+		if isReview && strings.Contains(comparison, comparedPlanPath) {
 			matches = append(matches, trimmed)
 		}
 	}

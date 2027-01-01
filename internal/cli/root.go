@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
+	"os"
+	"os/signal"
 
 	"github.com/AlhasanIQ/planmaxx/internal/version"
 
@@ -10,7 +13,9 @@ import (
 )
 
 func Execute(stdout io.Writer, stderr io.Writer) error {
-	return NewRootCommand(stdout, stderr).Execute()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	return NewRootCommand(stdout, stderr).ExecuteContext(ctx)
 }
 
 func NewRootCommand(stdout io.Writer, stderr io.Writer) *cobra.Command {

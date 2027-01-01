@@ -151,7 +151,9 @@ export function draftFromSelection(selection: Selection | null): SelectionDraft 
     endLineNumber,
     sourceOffset(endLine, range.endContainer, range.endOffset),
   );
-  const quote = range.toString().trim();
+  const quote = (startLine === endLine
+    ? range.toString()
+    : textForAnchorContents(startLine, endLine, anchor)).trim();
   if (!quote || compareAnchorPoints(anchor.startLine, anchor.startChar ?? 0, anchor.endLine, anchor.endChar ?? 0) === 0) {
     return null;
   }
@@ -515,7 +517,7 @@ function setBoundary(
   setTextBoundary(range, side, container, offset);
 }
 
-function setTextBoundary(
+export function setTextBoundary(
   range: Range,
   side: "start" | "end",
   container: HTMLElement,

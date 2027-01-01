@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,13 +26,19 @@ func TestDoctorReportsBundleLegacyStorageAndProcesses(t *testing.T) {
 		t.Fatal(err)
 	}
 	oldProcessList := processList
-	processList = func() ([]byte, error) { return []byte("123 planmaxx review " + planPath + "\n"), nil }
+	otherPlan := filepath.Join(t.TempDir(), "plan.md")
+	processList = func() ([]byte, error) {
+		return []byte("123 planmaxx review " + planPath + "\n124 planmaxx review " + otherPlan + "\n"), nil
+	}
 	t.Cleanup(func() { processList = oldProcessList })
 	var stdout, stderr bytes.Buffer
 	cmd := NewRootCommand(&stdout, &stderr)
 	cmd.SetArgs([]string{"doctor", planPath})
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
+	}
+	if strings.Contains(stdout.String(), "124 planmaxx review") {
+		t.Fatalf("doctor matched a review in another directory:\n%s", stdout.String())
 	}
 	for _, want := range []string{"Bundle kind: missing", "Bundle write lock: free", "123 planmaxx review", "Codex CLI: available", "Codex app-server: available", "legacy-json", "manual JSON snapshot", "run planmaxx review"} {
 		if !strings.Contains(stdout.String(), want) {
@@ -40,13 +47,15 @@ func TestDoctorReportsBundleLegacyStorageAndProcesses(t *testing.T) {
 	}
 }
 
-func TestDoctorAndSnapshotReadCurrentBundle(t *testing.T) {
-	stubCodexDoctor(t)
+func TestDoctorAndSnapshotReadLocalBundleWithoutUserState(t *testing.T) {
+	oldStateDir := userStateDir
+	userStateDir = func() (string, error) { return "", errors.New("user state unavailable") }
+	t.Cleanup(func() { userStateDir = oldStateDir })
 	planPath := filepath.Join(t.TempDir(), "plan.md")
 	if err := os.WriteFile(planPath, []byte("# Plan\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	bundlePath := reviewBundlePath(t, planPath)
+	bundlePath := review.LocalBundlePath(planPath)
 	store, err := review.OpenBundleStore(bundlePath)
 	if err != nil {
 		t.Fatal(err)
@@ -62,11 +71,11 @@ func TestDoctorAndSnapshotReadCurrentBundle(t *testing.T) {
 	t.Cleanup(func() { processList = oldProcessList })
 	var doctorOut, doctorErr bytes.Buffer
 	doctor := NewRootCommand(&doctorOut, &doctorErr)
-	doctor.SetArgs([]string{"doctor", planPath})
+	doctor.SetArgs([]string{"doctor", "--local-bundle", "--agent", "none", planPath})
 	if err := doctor.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Bundle kind: bundle", "Bundle validity: valid", "Generation: 1", "Status: active"} {
+	for _, want := range []string{"Bundle kind: bundle", "Bundle validity: valid", "Generation: 1", "Status: active", "Agent integration: skipped (plain review)"} {
 		if !strings.Contains(doctorOut.String(), want) {
 			t.Fatalf("doctor output missing %q:\n%s", want, doctorOut.String())
 		}
@@ -75,7 +84,7 @@ func TestDoctorAndSnapshotReadCurrentBundle(t *testing.T) {
 	snapshotPath := filepath.Join(t.TempDir(), "snapshot.planmaxx")
 	var snapshotOut, snapshotErr bytes.Buffer
 	snapshot := NewRootCommand(&snapshotOut, &snapshotErr)
-	snapshot.SetArgs([]string{"snapshot", "--out", snapshotPath, planPath})
+	snapshot.SetArgs([]string{"snapshot", "--local-bundle", "--out", snapshotPath, planPath})
 	if err := snapshot.Execute(); err != nil {
 		t.Fatal(err)
 	}

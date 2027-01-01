@@ -15,8 +15,10 @@ agent-assisted operations.
 5. Codex's `CODEX_THREAD_ID` marker.
 6. No assisted provider.
 
-An explicit `--agent` overrides automatic selection. Finding an executable on
-`PATH` is never sufficient evidence that its session belongs to the caller.
+An explicit `--agent` overrides automatic selection. A malformed ambient
+session marker disables assistance while the local review continues. Invalid
+session IDs passed by a skill are reported as invocation errors. Finding an
+executable on `PATH` is never sufficient evidence that its session belongs to the caller.
 For Grok and Claude, the invocation-only ID takes precedence over ambient
 environment markers. Auto mode deliberately ignores `GROK_SESSION_ID`: Grok
 documents it for hooks, not ordinary terminal tools, and PlanMaxx does not
@@ -39,8 +41,15 @@ each operation.
 - Rejects any response that does not prove a distinct ephemeral fork and the
   requested approval and sandbox policy.
 - Starts one turn in the fork and serializes app-server operations.
-- `planmaxx doctor <plan>` checks the resolved CLI version, initializes the
-  stdio app-server, and reads `CODEX_THREAD_ID` when that marker is available.
+- `planmaxx doctor <plan>` checks the resolved CLI version and stdio handshake.
+  When `CODEX_THREAD_ID` is available, it checks both source readability and a
+  validated ephemeral fork without starting a turn. A newly initialized thread
+  may be readable before its rollout can be forked.
+- Codex skill installs set `allow_implicit_invocation: false` in
+  `agents/openai.yaml`. Select `$planmaxx` to invoke it. See the official
+  [skill invocation policy](https://learn.chatgpt.com/docs/build-skills).
+  The skill also sets `disable-model-invocation: true` for Grok Build, which
+  discovers user-level skills from `~/.agents/skills/`.
 - On cancellation after a turn starts, interrupts the turn and drains both the
   interrupt response and terminal turn notification before reusing the
   protocol stream. A cleanup failure permanently disables the attachment and
@@ -52,11 +61,9 @@ each operation.
   `~/.claude/skills/planmaxx/SKILL.md` (or
   `$CLAUDE_CONFIG_DIR/skills/planmaxx/SKILL.md`); repository installs live at
   `.claude/skills/planmaxx/SKILL.md`.
-- This is a plain Claude Code skill, not a plugin. It has no hooks or
-  `SessionStart` setup. Claude can load it automatically when its description
-  matches the task, and users can invoke it directly with `/planmaxx [plan-file]`.
-  Claude Code applies its normal permission checks when the skill launches the
-  PlanMaxx review command.
+- Invoke the Claude Code skill with `/planmaxx [plan-file]`. The skill sets
+  `disable-model-invocation: true` and uses Claude Code's normal permission
+  checks when launching the review.
 - Claude Code substitutes its exact current session ID into the skill content,
   which launches
   `planmaxx review --claude-session-id ${CLAUDE_SESSION_ID} <plan-file>`.
@@ -90,7 +97,7 @@ each operation.
 
 These paths, discovery rules, automatic invocation behavior, and live-change
 semantics follow Claude Code's official
-[skills documentation](https://code.claude.com/docs/en/slash-commands).
+[skills documentation](https://code.claude.com/docs/en/skills).
 The subprocess session marker is documented in the official
 [environment-variable reference](https://code.claude.com/docs/en/env-vars).
 Claude cloud and Cowork sessions are outside this local CLI integration.
@@ -99,9 +106,8 @@ Claude cloud and Cowork sessions are outside this local CLI integration.
 
 - User installs live at `${GROK_HOME:-~/.grok}/skills/planmaxx/SKILL.md`;
   repository installs live at `.grok/skills/planmaxx/SKILL.md`.
-- This is a native plain skill with no hook or session-start setup. Grok can
-  load it automatically from its description, and users can invoke it directly
-  with `/planmaxx`.
+- Invoke the Grok skill with `/planmaxx [plan-file]`. The skill sets
+  `disable-model-invocation: true`.
 - Grok substitutes the exact active session ID into
   `planmaxx review --grok-session-id ${SESSION_ID} <plan-file>` only when the
   skill is invoked. PlanMaxx validates the UUID and prefers it over ambient
@@ -131,7 +137,7 @@ Claude cloud and Cowork sessions are outside this local CLI integration.
   Grep(<isolated-root>/**) --deny MCPTool --permission-mode dontAsk --sandbox
   planmaxx-isolated --no-subagents --no-memory --disable-web-search --no-plan
   --max-turns 2 --verbatim`.
-- The allowlist contains only file inspection operations because Grok 0.2.114
+- The allowlist contains only file inspection operations because the supported Grok CLI
   has no true no-tools flag; an empty `--tools` value means no override and is
   unsafe. Strict sandboxing confines those tools to the isolated workspace and
   system paths. There is no shell or editing tool.
@@ -156,15 +162,15 @@ Claude cloud and Cowork sessions are outside this local CLI integration.
   isolation, ACP stdio, structured-output, and cleanup CLI surface. The xAI
   fork extension is also validated on every operation because it is not
   advertised by the standard ACP capability envelope.
-- Assisted Grok attachment is enabled only on macOS and Linux, where Grok
-  0.2.114 implements the required OS sandbox. Windows and other platforms fail
+- Assisted Grok attachment is enabled on macOS and Linux, where Grok
+  implements the required OS sandbox. Windows and other platforms fail
   closed while plain PlanMaxx review remains available.
 - On macOS, Grok documents that sandbox child-network restrictions are not
   enforced. PlanMaxx exposes no shell tool or hook/config surface to this child
   and separately disables web, MCP, memory, and subagent surfaces.
 
 These paths and substitutions follow Grok Build's official
-[skills documentation](https://docs.x.ai/build/features/skills-plugins-marketplaces).
+[skills documentation](https://docs.grok.com/build/features/skills-plugins-marketplaces).
 Fork behavior and cleanup follow its [session documentation](https://docs.x.ai/build/features/sessions);
 the restricted invocation uses the documented [headless](https://docs.x.ai/build/cli/headless-scripting),
 [permission](https://docs.x.ai/build/features/permissions), and
@@ -182,6 +188,19 @@ falls back to a copied-context fresh run.
 An attached provider is demoted after a non-cancellation request or protocol
 failure. The browser refreshes server-authoritative capabilities and removes
 assisted actions while normal local review remains available.
+
+## Troubleshooting
+
+Use `planmaxx doctor <plan-file> --agent auto` to check the provider that a
+bare review command would select. Use `--agent codex`, `--agent claude`, or
+`--agent grok` to check a specific provider, or `--agent none` for storage only.
+Use `--local-bundle` with `doctor` or `snapshot` when the review stores its
+bundle beside the plan. Claude
+and Grok checks validate local CLI capabilities without sending a model request.
+
+Press Ctrl+C to interrupt a foreground review. To recover its saved progress,
+run the same review command again. Plain review remains available with
+`planmaxx review --agent none <plan-file>` when an agent check fails.
 
 ## Conformance requirements
 

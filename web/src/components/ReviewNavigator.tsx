@@ -38,6 +38,7 @@ export function ReviewNavigator({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || document.querySelector('[role="dialog"],dialog[open]')) return;
       if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
       const target = event.target as HTMLElement | null;
       if (target?.closest("input, textarea, select, [contenteditable=true], dialog")) return;
@@ -48,7 +49,7 @@ export function ReviewNavigator({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [move]);
 
-  const current = index >= 0 ? stops[index] : null;
+  const current = stops[index] ?? null;
   return (
     <nav className="review-navigator" aria-label="Review comments and changes">
       <div className="review-navigator-summary">
