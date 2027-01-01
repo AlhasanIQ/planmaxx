@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 	"io"
 	"os"
@@ -11,6 +12,9 @@ import (
 
 	"github.com/spf13/cobra"
 )
+
+//go:embed THIRD_PARTY_NOTICES.txt
+var notices string
 
 func Execute(stdout io.Writer, stderr io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -37,6 +41,15 @@ func NewRootCommand(stdout io.Writer, stderr io.Writer) *cobra.Command {
 	cmd.AddCommand(newDoctorCommand(stdout))
 	cmd.AddCommand(newSnapshotCommand(stdout))
 	cmd.AddCommand(newVersionCommand(stdout))
+	cmd.AddCommand(&cobra.Command{
+		Use:   "licenses",
+		Short: "Print third-party license notices",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			_, err := io.WriteString(stdout, notices)
+			return err
+		},
+	})
 	return cmd
 }
 

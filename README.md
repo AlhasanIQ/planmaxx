@@ -393,4 +393,5 @@ Additional end-to-end and visual checks are available through
 
 ## License
 
-GPLv3. See [LICENSE](LICENSE).
+GPLv3. See [LICENSE](LICENSE). Run `planmaxx licenses` to read the
+[third-party notices](internal/cli/THIRD_PARTY_NOTICES.txt) included in the binary and release archives.

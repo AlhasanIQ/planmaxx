@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/AlhasanIQ/planmaxx/internal/gitstore"
 	"github.com/AlhasanIQ/planmaxx/internal/revisions"
 	"github.com/AlhasanIQ/planmaxx/internal/session"
-	"github.com/go-git/go-git/v5/plumbing"
 )
 
 func TestInspectStorageFileKinds(t *testing.T) {
@@ -104,7 +104,7 @@ func createLegacyBundle(t *testing.T, dir string) (string, []string, string) {
 		t.Fatal(err)
 	}
 	planID := revisions.PlanID("/work/legacy.md")
-	first, err := repository.Commit(planID, plumbing.ZeroHash, "# Legacy\n\n- One\n", "Initial plan")
+	first, err := repository.Commit(planID, "", "# Legacy\n\n- One\n", "Initial plan")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,8 +114,8 @@ func createLegacyBundle(t *testing.T, dir string) (string, []string, string) {
 	}
 	ref := revisions.PlanRef(planID)
 	bundle := filepath.Join(dir, "revisions.bundle")
-	if _, err := gitOutput(repository.Path(), nil, "bundle", "create", bundle, ref); err != nil {
+	if _, err := gitstore.Output(repository.Path(), nil, "bundle", "create", bundle, ref); err != nil {
 		t.Fatal(err)
 	}
-	return bundle, []string{first.String(), second.String()}, ref
+	return bundle, []string{first, second}, ref
 }

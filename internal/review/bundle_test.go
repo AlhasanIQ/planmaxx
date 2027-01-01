@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/AlhasanIQ/planmaxx/internal/gitstore"
 	"github.com/AlhasanIQ/planmaxx/internal/revisions"
 	"github.com/AlhasanIQ/planmaxx/internal/session"
-	"github.com/go-git/go-git/v5/plumbing"
 )
 
 func TestBundlePathIsStablePrivateAndPerPlan(t *testing.T) {
@@ -70,26 +70,26 @@ func TestBundleRoundTripStoresGitConcepts(t *testing.T) {
 	if generation != 1 || working.Revisions[0].CommitID == "" || working.Revisions[1].CommitID == "" {
 		t.Fatalf("revision commits were not assigned: generation=%d revisions=%+v", generation, working.Revisions)
 	}
-	if got, err := refOID(store.repoDir, revisionsRef); err != nil || got != working.Revisions[1].CommitID {
+	if got, err := gitstore.RefOID(store.repoDir, revisionsRef); err != nil || got != working.Revisions[1].CommitID {
 		t.Fatalf("revisions ref = %q, %v", got, err)
 	}
-	proposalOID, err := refOID(store.repoDir, proposalRef)
+	proposalOID, err := gitstore.RefOID(store.repoDir, proposalRef)
 	if err != nil || proposalOID == "" {
 		t.Fatalf("proposal ref = %q, %v", proposalOID, err)
 	}
-	parents, err := gitOutput(store.repoDir, nil, "rev-list", "--parents", "-n", "1", proposalOID)
+	parents, err := gitstore.Output(store.repoDir, nil, "rev-list", "--parents", "-n", "1", proposalOID)
 	if err != nil || !strings.Contains(string(parents), working.Revisions[1].CommitID) {
 		t.Fatalf("proposal does not descend from current revision: %s (%v)", parents, err)
 	}
-	stateJSON, err := gitOutput(store.repoDir, nil, "show", stateRef+":"+stateFileName)
+	stateJSON, err := gitstore.Output(store.repoDir, nil, "show", stateRef+":"+stateFileName)
 	if err != nil || !strings.Contains(string(stateJSON), `"plan": ""`) || !strings.Contains(string(stateJSON), `"proposedPlan": ""`) || !strings.Contains(string(stateJSON), `"sourceText": ""`) {
 		t.Fatalf("Git-owned bodies leaked into metadata: %s (%v)", stateJSON, err)
 	}
-	note, err := gitOutput(store.repoDir, nil, "notes", "--ref="+feedbackNotesRef, "show", working.Revisions[1].CommitID)
+	note, err := gitstore.Output(store.repoDir, nil, "notes", "--ref="+feedbackNotesRef, "show", working.Revisions[1].CommitID)
 	if err != nil || !strings.Contains(string(note), "Make it concrete") {
 		t.Fatalf("feedback note missing: %s (%v)", note, err)
 	}
-	if _, err := gitOutput(store.repoDir, nil, "bundle", "verify", path); err != nil {
+	if _, err := gitstore.Output(store.repoDir, nil, "bundle", "verify", path); err != nil {
 		t.Fatalf("bundle verification failed: %v", err)
 	}
 	entries, err := os.ReadDir(dir)
@@ -200,11 +200,11 @@ func TestBundleFinalizationCreatesAnnotatedTagAndStateHistory(t *testing.T) {
 	if _, generation, err := store.Save("finalized", document, working); err != nil || generation != 3 {
 		t.Fatalf("post-finalize baseline generation %d: %v", generation, err)
 	}
-	count, err := gitOutput(store.repoDir, nil, "rev-list", "--count", stateRef)
+	count, err := gitstore.Output(store.repoDir, nil, "rev-list", "--count", stateRef)
 	if err != nil || strings.TrimSpace(string(count)) != "3" {
 		t.Fatalf("state history count = %q, %v", count, err)
 	}
-	tags, err := gitOutput(store.repoDir, nil, "for-each-ref", "--format=%(objecttype) %(refname)", "refs/tags/finalized")
+	tags, err := gitstore.Output(store.repoDir, nil, "for-each-ref", "--format=%(objecttype) %(refname)", "refs/tags/finalized")
 	if err != nil || !strings.Contains(string(tags), "tag refs/tags/finalized/") {
 		t.Fatalf("annotated finalization tag missing: %s (%v)", tags, err)
 	}
@@ -219,7 +219,7 @@ func TestBundleLegacyImportPreservesCommitIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	planID := revisions.PlanID("/work/plan.md")
-	commit, err := legacy.Commit(planID, plumbing.ZeroHash, "# Legacy\n", "Initial")
+	commit, err := legacy.Commit(planID, "", "# Legacy\n", "Initial")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,10 +237,10 @@ func TestBundleLegacyImportPreservesCommitIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	loaded, ok := store.Load()
-	if !ok || loaded.Generation != 8 || loaded.Session.Revisions[0].CommitID != commit.String() || loaded.Session.Revisions[0].Plan != "# Legacy\n" {
+	if !ok || loaded.Generation != 8 || loaded.Session.Revisions[0].CommitID != commit || loaded.Session.Revisions[0].Plan != "# Legacy\n" {
 		t.Fatalf("legacy identity/content not preserved: ok=%v saved=%+v", ok, loaded)
 	}
-	if oid, err := refOID(store.repoDir, "refs/legacy/planmaxx/revisions"); err != nil || oid != "" {
+	if oid, err := gitstore.RefOID(store.repoDir, "refs/legacy/planmaxx/revisions"); err != nil || oid != "" {
 		t.Fatalf("transient import ref leaked into final bundle: %q, %v", oid, err)
 	}
 }

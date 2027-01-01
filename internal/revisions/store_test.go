@@ -8,9 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-git/go-git/v5/plumbing"
-	"github.com/go-git/go-git/v5/plumbing/filemode"
-	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/AlhasanIQ/planmaxx/internal/gitstore"
 )
 
 func TestLegacyStoreLocksAreRuntimeStateOutsideRepository(t *testing.T) {
@@ -36,7 +34,7 @@ func TestBareStoreCommitsReadsAndAdvancesNamespacedHead(t *testing.T) {
 		t.Fatal(err)
 	}
 	planID := PlanID("/repo/PLAN.md")
-	first, err := store.Commit(planID, [20]byte{}, "# Plan\n- One\n", "initial")
+	first, err := store.Commit(planID, "", "# Plan\n- One\n", "initial")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,25 +58,15 @@ func TestReadSupportsLegacyPlanMarkdownBlob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	blob, err := store.writeBlob("legacy content")
+	blob, err := gitstore.HashObject(store.Path(), []byte("legacy content"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	treeHash, err := store.writeTree(&object.Tree{Entries: []object.TreeEntry{{
-		Name: legacyPlanFileName,
-		Mode: filemode.Regular,
-		Hash: blob,
-	}}})
+	tree, err := gitstore.MakeTree(store.Path(), map[string]string{"plan.md": blob})
 	if err != nil {
 		t.Fatal(err)
 	}
-	when := time.Unix(1, 0).UTC()
-	commitHash, err := store.writeCommit(&object.Commit{
-		TreeHash:  treeHash,
-		Author:    object.Signature{Name: "PlanMaxx", Email: "planmaxx@local", When: when},
-		Committer: object.Signature{Name: "PlanMaxx", Email: "planmaxx@local", When: when},
-		Message:   "legacy",
-	})
+	commitHash, err := gitstore.CommitTree(store.Path(), tree, "", "legacy", time.Unix(1, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +81,7 @@ func TestRestoreAppendsHistoricalContentWithoutRewritingHead(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := PlanID("/repo/PLAN.md")
-	first, _ := store.Commit(id, [20]byte{}, "one", "one")
+	first, _ := store.Commit(id, "", "one", "one")
 	second, _ := store.Commit(id, first, "two", "two")
 	restored, err := store.Restore(id, second, first)
 	if err != nil {
@@ -118,7 +106,7 @@ func TestConcurrentStoresRejectStaleHeadInsteadOfOverwritingIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := PlanID("/repo/PLAN.md")
-	base, err := firstStore.Commit(id, plumbing.ZeroHash, "one", "one")
+	base, err := firstStore.Commit(id, "", "one", "one")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +143,7 @@ func TestMigratePlanFromPreservesCommitIDsAndContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := PlanID("/repo/PLAN.md")
-	first, err := legacy.Commit(id, plumbing.ZeroHash, "one", "one")
+	first, err := legacy.Commit(id, "", "one", "one")
 	if err != nil {
 		t.Fatal(err)
 	}

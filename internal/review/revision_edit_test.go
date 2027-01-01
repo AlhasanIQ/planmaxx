@@ -12,7 +12,6 @@ import (
 	"github.com/AlhasanIQ/planmaxx/internal/planformat"
 	"github.com/AlhasanIQ/planmaxx/internal/revisions"
 	"github.com/AlhasanIQ/planmaxx/internal/session"
-	"github.com/go-git/go-git/v5/plumbing"
 )
 
 func TestEditRevisionPersistsDraftAndRelocatesComments(t *testing.T) {
@@ -64,7 +63,7 @@ func TestEditRevisionPersistsDraftAndRelocatesComments(t *testing.T) {
 			if got := s.Threads[1].Lifecycle(); got != session.ThreadLifecycleDetached {
 				t.Fatalf("removed comment should be detached, got %s", got)
 			}
-			if persisted, err := store.Read(plumbing.NewHash(s.Revisions[1].CommitID)); err != nil || persisted != plan {
+			if persisted, err := store.Read(s.Revisions[1].CommitID); err != nil || persisted != plan {
 				t.Fatalf("persisted draft %q, error %v", persisted, err)
 			}
 			if source, err := os.ReadFile(path); err != nil || string(source) != test.initial {

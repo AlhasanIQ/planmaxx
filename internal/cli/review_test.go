@@ -22,7 +22,6 @@ import (
 	"github.com/AlhasanIQ/planmaxx/internal/review"
 	"github.com/AlhasanIQ/planmaxx/internal/revisions"
 	"github.com/AlhasanIQ/planmaxx/internal/session"
-	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/gorilla/websocket"
 )
 
@@ -1368,7 +1367,7 @@ func TestReviewImportsProjectLocalLegacyRevisionBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 	planID := revisions.PlanID(canonical)
-	first, err := legacy.Commit(planID, plumbing.ZeroHash, firstPlan, "Initial plan")
+	first, err := legacy.Commit(planID, "", firstPlan, "Initial plan")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1406,7 +1405,7 @@ func TestReviewImportsProjectLocalLegacyRevisionBundle(t *testing.T) {
 	if err := json.NewDecoder(stateRes.Body).Decode(&state); err != nil {
 		t.Fatal(err)
 	}
-	if len(state.Revisions) != 2 || state.Revisions[0].CommitID != first.String() || state.Revisions[1].CommitID != second.String() {
+	if len(state.Revisions) != 2 || state.Revisions[0].CommitID != first || state.Revisions[1].CommitID != second {
 		t.Fatalf("legacy history was not exposed with stable IDs: %+v", state.Revisions)
 	}
 	cancelRes, err := http.Post(url+"/api/cancel", "application/json", strings.NewReader(`{}`))
@@ -1442,7 +1441,7 @@ func TestDeprecatedAutosaveOutImportsLegacyBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 	planID := revisions.PlanID(canonical)
-	commit, err := legacy.Commit(planID, plumbing.ZeroHash, plan, "Initial plan")
+	commit, err := legacy.Commit(planID, "", plan, "Initial plan")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1469,7 +1468,7 @@ func TestDeprecatedAutosaveOutImportsLegacyBundle(t *testing.T) {
 	if err := json.NewDecoder(stateRes.Body).Decode(&state); err != nil {
 		t.Fatal(err)
 	}
-	if len(state.Revisions) != 1 || state.Revisions[0].CommitID != commit.String() {
+	if len(state.Revisions) != 1 || state.Revisions[0].CommitID != commit {
 		t.Fatalf("explicit legacy bundle identity was not preserved: %+v", state.Revisions)
 	}
 	cancelRes, err := http.Post(url+"/api/cancel", "application/json", strings.NewReader(`{}`))

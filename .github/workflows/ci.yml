@@ -3,107 +3,110 @@ name: CI
 on:
   pull_request:
   push:
-    branches:
-      - main
+    branches: [main]
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+
+permissions:
+  contents: read
 
 jobs:
-  test:
-    name: Test
+  web:
+    name: Web and history
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Go
-        uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
         with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-
-      - name: Install web dependencies
-        working-directory: web
-        run: bun install --frozen-lockfile
-
-      - name: Build web UI
-        run: ./scripts/build-web.sh
-
-      - name: Web tests
+          ref: ${{ inputs.tag || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - name: Scan Git history and build the UI
+        run: |
+          ./scripts/check-secrets.sh &
+          scan=$!
+          (cd web && bun install --frozen-lockfile)
+          ./scripts/build-web.sh
+          wait "$scan"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: review-ui
+          path: internal/review/static/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Web tests and type checking
         working-directory: web
         run: |
           bun test
           bunx tsc --noEmit
 
-      - name: Go tests
-        run: go test ./...
-
-      - name: Verify modules
-        run: go mod verify
-
-      - name: Vet
-        run: go vet ./...
-
-      - name: Smoke test
-        run: ./scripts/e2e-smoke.sh
-
-      - name: Browser regression
+  test:
+    name: Test
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/download-artifact@v8
+        with:
+          name: review-ui
+          path: internal/review/static
+      - name: Verify modules and dependency notices
         run: |
-          cd web
-          bunx playwright install --with-deps chromium
-          cd ..
-          ./scripts/e2e-browser.sh
-
-      - name: Validate installer
-        run: bash -n install.sh
-
-      - name: Cross-compile release targets
+          (cd web && bun install --frozen-lockfile)
+          go mod download
+          go mod verify
+          go mod tidy -diff
+          bun scripts/notices.mjs --check
+      - name: Go tests and browser preparation
         run: |
-          set -euo pipefail
-          export GOFLAGS='-trimpath -mod=readonly -buildvcs=true'
-          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
-            GOOS="${target%/*}"
-            GOARCH="${target#*/}"
-            out="/tmp/planmaxx-${GOOS}-${GOARCH}"
-            if [ "$GOOS" = "windows" ]; then
-              out="${out}.exe"
-            fi
-            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -ldflags='-s -w -buildid=' -o "$out" ./cmd/planmaxx
-          done
+          (cd web && bunx playwright install --with-deps --only-shell chromium) &
+          browser=$!
+          go test ./...
+          go vet ./...
+          wait "$browser"
+      - name: Smoke and browser regression
+        run: |
+          bash -n install.sh
+          ./scripts/e2e-smoke.sh
+          PLANMAXX_BROWSER_E2E=1 go test ./internal/e2e -run TestBrowserDiffRegression -count=1
+      - name: Cross-compile all release targets
+        env:
+          TAG: ${{ inputs.tag }}
+        run: ./scripts/build-targets.sh "$TAG"
+      - uses: actions/upload-artifact@v7
+        if: inputs.tag != ''
+        with:
+          name: release-archives
+          path: dist/*.tar.gz
+          compression-level: 0
+          if-no-files-found: error
 
   windows-test:
     name: Windows Native Test
+    needs: web
     runs-on: windows-latest
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Go
-        uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-          cache: true
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-
-      - name: Install web dependencies
-        working-directory: web
-        run: bun install --frozen-lockfile
-
-      - name: Build web UI
-        shell: bash
-        run: ./scripts/build-web.sh
-
-      - name: Web tests
-        working-directory: web
-        run: |
-          bun test
-          bunx tsc --noEmit
-
+      - uses: actions/download-artifact@v8
+        with:
+          name: review-ui
+          path: internal/review/static
       - name: Go tests for Windows-supported packages
         shell: pwsh
         run: |

@@ -1,7 +1,6 @@
 package review
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -10,17 +9,17 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/AlhasanIQ/planmaxx/internal/gitstore"
 	"github.com/AlhasanIQ/planmaxx/internal/session"
 )
 
 func gitCommand(args ...string) *exec.Cmd {
 	command := exec.Command("git", args...)
-	command.Env = gitEnvironment()
+	command.Env = gitstore.Environment()
 	return command
 }
 
@@ -32,8 +31,6 @@ const (
 	feedbackNotesRef = "feedback"
 	stateFileName    = "review.json"
 	baselineFileName = "source-baseline.source"
-	bundlePlanFile   = "plan.source"
-	legacyBundlePlan = "plan.md"
 )
 
 var ErrBundleConflict = errors.New("review bundle changed in another PlanMaxx session")
@@ -172,7 +169,7 @@ func (s *BundleStore) ReadRevision(commitID string) (string, error) {
 	if strings.TrimSpace(commitID) == "" {
 		return "", errors.New("revision has no Git commit")
 	}
-	return readPlanAt(s.repoDir, commitID)
+	return gitstore.ReadPlanAt(s.repoDir, commitID)
 }
 
 // Save persists the complete review workspace. The returned session contains
@@ -287,7 +284,7 @@ func (s *BundleStore) Save(status string, document Document, source session.Sess
 }
 
 func attachLegacyCommitIDs(repo, ref string, value *session.Session) error {
-	out, err := gitOutput(repo, nil, "rev-list", "--reverse", "--first-parent", ref)
+	out, err := gitstore.Output(repo, nil, "rev-list", "--reverse", "--first-parent", ref)
 	if err != nil {
 		return fmt.Errorf("read imported revision identities: %w", err)
 	}
@@ -300,7 +297,7 @@ func attachLegacyCommitIDs(repo, ref string, value *session.Session) error {
 		if revision.CommitID != "" || revision.Plan == "" {
 			continue
 		}
-		plan, err := readPlanAt(repo, commits[index])
+		plan, err := gitstore.ReadPlanAt(repo, commits[index])
 		if err != nil {
 			return err
 		}
@@ -312,7 +309,7 @@ func attachLegacyCommitIDs(repo, ref string, value *session.Session) error {
 }
 
 func (s *BundleStore) loadMaterialized() error {
-	oid, err := refOID(s.repoDir, stateRef)
+	oid, err := gitstore.RefOID(s.repoDir, stateRef)
 	if err != nil {
 		return err
 	}
@@ -320,7 +317,7 @@ func (s *BundleStore) loadMaterialized() error {
 	if oid == "" {
 		return nil
 	}
-	data, err := gitOutput(s.repoDir, nil, "show", oid+":"+stateFileName)
+	data, err := gitstore.Output(s.repoDir, nil, "show", oid+":"+stateFileName)
 	if err != nil {
 		return fmt.Errorf("read bundled review state: %w", err)
 	}
@@ -328,7 +325,7 @@ func (s *BundleStore) loadMaterialized() error {
 	if err := json.Unmarshal(data, &saved); err != nil {
 		return fmt.Errorf("decode bundled review state: %w", err)
 	}
-	baseline, err := gitOutput(s.repoDir, nil, "show", oid+":"+baselineFileName)
+	baseline, err := gitstore.Output(s.repoDir, nil, "show", oid+":"+baselineFileName)
 	if err != nil {
 		return fmt.Errorf("read bundled source baseline: %w", err)
 	}
@@ -340,7 +337,7 @@ func (s *BundleStore) loadMaterialized() error {
 		return err
 	}
 	if saved.Session.PendingProposal != nil && saved.Session.PendingProposal.ProposedPlan == "" {
-		plan, err := readPlanAt(s.repoDir, proposalRef)
+		plan, err := gitstore.ReadPlanAt(s.repoDir, proposalRef)
 		if err != nil {
 			return fmt.Errorf("hydrate bundled proposal: %w", err)
 		}
@@ -366,7 +363,7 @@ func hydrateBundleRevisions(repo string, value *session.Session) error {
 		if revision.CommitID == "" {
 			continue
 		}
-		plan, err := readPlanAt(repo, revision.CommitID)
+		plan, err := gitstore.ReadPlanAt(repo, revision.CommitID)
 		if err != nil {
 			return fmt.Errorf("hydrate bundled revision %s: %w", revision.ID, err)
 		}
@@ -435,7 +432,7 @@ func syncFeedbackNotes(repo string, value session.Session) error {
 		if err != nil {
 			return err
 		}
-		if _, err := gitOutput(repo, encoded, "notes", "--ref="+feedbackNotesRef, "add", "-f", "-F", "-", revision.CommitID); err != nil {
+		if _, err := gitstore.Output(repo, encoded, "notes", "--ref="+feedbackNotesRef, "add", "-f", "-F", "-", revision.CommitID); err != nil {
 			return fmt.Errorf("store feedback note for %s: %w", revision.ID, err)
 		}
 	}
@@ -443,35 +440,35 @@ func syncFeedbackNotes(repo string, value session.Session) error {
 }
 
 func commitPlan(repo, plan, parent, message string, when time.Time) (string, error) {
-	blob, err := hashObject(repo, []byte(plan))
+	blob, err := gitstore.HashObject(repo, []byte(plan))
 	if err != nil {
 		return "", err
 	}
-	tree, err := makeTree(repo, map[string]string{bundlePlanFile: blob})
+	tree, err := gitstore.MakeTree(repo, map[string]string{gitstore.PlanFile: blob})
 	if err != nil {
 		return "", err
 	}
-	return commitTree(repo, tree, parent, message, when)
+	return gitstore.CommitTree(repo, tree, parent, message, when)
 }
 
 func commitFiles(repo, ref string, files map[string][]byte, message string, when time.Time) (string, error) {
 	entries := make(map[string]string, len(files))
 	for name, content := range files {
-		oid, err := hashObject(repo, content)
+		oid, err := gitstore.HashObject(repo, content)
 		if err != nil {
 			return "", err
 		}
 		entries[name] = oid
 	}
-	tree, err := makeTree(repo, entries)
+	tree, err := gitstore.MakeTree(repo, entries)
 	if err != nil {
 		return "", err
 	}
-	parent, err := refOID(repo, ref)
+	parent, err := gitstore.RefOID(repo, ref)
 	if err != nil {
 		return "", err
 	}
-	commit, err := commitTree(repo, tree, parent, message, when)
+	commit, err := gitstore.CommitTree(repo, tree, parent, message, when)
 	if err != nil {
 		return "", err
 	}
@@ -479,44 +476,6 @@ func commitFiles(repo, ref string, files map[string][]byte, message string, when
 		return "", err
 	}
 	return commit, nil
-}
-
-func hashObject(repo string, content []byte) (string, error) {
-	out, err := gitOutput(repo, content, "hash-object", "-w", "--stdin")
-	return strings.TrimSpace(string(out)), err
-}
-
-func makeTree(repo string, entries map[string]string) (string, error) {
-	names := make([]string, 0, len(entries))
-	for name := range entries {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	var input bytes.Buffer
-	for _, name := range names {
-		fmt.Fprintf(&input, "100644 blob %s\t%s\n", entries[name], name)
-	}
-	out, err := gitOutput(repo, input.Bytes(), "mktree")
-	return strings.TrimSpace(string(out)), err
-}
-
-func commitTree(repo, tree, parent, message string, when time.Time) (string, error) {
-	args := []string{"commit-tree", tree}
-	if parent != "" {
-		args = append(args, "-p", parent)
-	}
-	if strings.TrimSpace(message) == "" {
-		message = "PlanMaxx review update"
-	}
-	command := exec.Command("git", append([]string{"--git-dir", repo}, args...)...)
-	command.Stdin = strings.NewReader(message + "\n")
-	date := when.UTC().Format(time.RFC3339)
-	command.Env = append(gitEnvironment(), "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
-	out, err := command.CombinedOutput()
-	if err != nil {
-		return "", gitCommandError(args, out, err)
-	}
-	return strings.TrimSpace(string(out)), nil
 }
 
 func createFinalizedTag(repo, stateOID string, saved Autosave) error {
@@ -527,9 +486,9 @@ func createFinalizedTag(repo, stateOID string, saved Autosave) error {
 	name := fmt.Sprintf("finalized/%s-%s", saved.SavedAt.UTC().Format("20060102T150405Z"), short)
 	digest, _ := json.Marshal(saved.Session.Digest)
 	command := exec.Command("git", "--git-dir", repo, "tag", "-a", name, "-m", string(digest), stateOID)
-	command.Env = gitEnvironment()
+	command.Env = gitstore.Environment()
 	if out, err := command.CombinedOutput(); err != nil {
-		return gitCommandError([]string{"tag", "-a", name}, out, err)
+		return gitstore.CommandError([]string{"tag", "-a", name}, out, err)
 	}
 	return nil
 }
@@ -539,7 +498,7 @@ func materializeBundle(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := gitOutput("", nil, "init", "--bare", repo); err != nil {
+	if _, err := gitstore.Output("", nil, "init", "--bare", repo); err != nil {
 		_ = os.RemoveAll(repo)
 		return "", fmt.Errorf("initialize temporary review repository: %w", err)
 	}
@@ -557,7 +516,7 @@ func materializeBundle(path string) (string, error) {
 
 func fetchRef(repo, source, sourceRef, destinationRef string) error {
 	refspec := sourceRef + ":" + destinationRef
-	_, err := gitOutput(repo, nil, "fetch", "--no-tags", source, refspec)
+	_, err := gitstore.Output(repo, nil, "fetch", "--no-tags", source, refspec)
 	return err
 }
 
@@ -576,10 +535,10 @@ func writeBundleAtomic(repo, path string) error {
 		return err
 	}
 	_ = os.Remove(tmpPath)
-	if _, err := gitOutput(repo, nil, "bundle", "create", tmpPath, "--all"); err != nil {
+	if _, err := gitstore.Output(repo, nil, "bundle", "create", tmpPath, "--all"); err != nil {
 		return fmt.Errorf("create review bundle: %w", err)
 	}
-	if _, err := gitOutput(repo, nil, "bundle", "verify", tmpPath); err != nil {
+	if _, err := gitstore.Output(repo, nil, "bundle", "verify", tmpPath); err != nil {
 		return fmt.Errorf("verify review bundle: %w", err)
 	}
 	if err := os.Chmod(tmpPath, 0o600); err != nil {
@@ -604,10 +563,10 @@ func bundleRefOID(path, ref string) (string, error) {
 		return "", err
 	}
 	command := exec.Command("git", "bundle", "list-heads", path, ref)
-	command.Env = gitEnvironment()
+	command.Env = gitstore.Environment()
 	out, err := command.CombinedOutput()
 	if err != nil {
-		return "", gitCommandError([]string{"bundle", "list-heads", path, ref}, out, err)
+		return "", gitstore.CommandError([]string{"bundle", "list-heads", path, ref}, out, err)
 	}
 	fields := strings.Fields(string(out))
 	if len(fields) == 0 {
@@ -619,19 +578,8 @@ func bundleRefOID(path, ref string) (string, error) {
 	return fields[0], nil
 }
 
-func refOID(repo, ref string) (string, error) {
-	out, err := gitOutput(repo, nil, "rev-parse", "--verify", ref)
-	if err != nil {
-		if isMissingRevision(err) {
-			return "", nil
-		}
-		return "", err
-	}
-	return strings.TrimSpace(string(out)), nil
-}
-
 func updateRef(repo, ref, oid string) error {
-	current, err := refOID(repo, ref)
+	current, err := gitstore.RefOID(repo, ref)
 	if err != nil {
 		return err
 	}
@@ -639,81 +587,23 @@ func updateRef(repo, ref, oid string) error {
 	if current != "" {
 		args = append(args, current)
 	}
-	_, err = gitOutput(repo, nil, args...)
+	_, err = gitstore.Output(repo, nil, args...)
 	return err
 }
 
 func deleteRef(repo, ref string) error {
-	current, err := refOID(repo, ref)
+	current, err := gitstore.RefOID(repo, ref)
 	if err != nil || current == "" {
 		return err
 	}
-	_, err = gitOutput(repo, nil, "update-ref", "-d", ref, current)
+	_, err = gitstore.Output(repo, nil, "update-ref", "-d", ref, current)
 	return err
-}
-
-func readPlanAt(repo, revision string) (string, error) {
-	data, err := gitOutput(repo, nil, "show", revision+":"+bundlePlanFile)
-	if err == nil {
-		return string(data), nil
-	}
-	legacy, legacyErr := gitOutput(repo, nil, "show", revision+":"+legacyBundlePlan)
-	if legacyErr != nil {
-		return "", err
-	}
-	return string(legacy), nil
 }
 
 func objectExists(repo, revision string) bool {
 	command := exec.Command("git", "--git-dir", repo, "cat-file", "-e", revision)
-	command.Env = gitEnvironment()
+	command.Env = gitstore.Environment()
 	return command.Run() == nil
-}
-
-func gitOutput(repo string, input []byte, args ...string) ([]byte, error) {
-	full := args
-	if repo != "" {
-		full = append([]string{"--git-dir", repo}, args...)
-	}
-	command := exec.Command("git", full...)
-	if input != nil {
-		command.Stdin = bytes.NewReader(input)
-	}
-	command.Env = gitEnvironment()
-	out, err := command.CombinedOutput()
-	if err != nil {
-		return nil, gitCommandError(args, out, err)
-	}
-	return out, nil
-}
-
-func gitEnvironment() []string {
-	return append(os.Environ(),
-		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_TERMINAL_PROMPT=0",
-		"GIT_AUTHOR_NAME=PlanMaxx", "GIT_AUTHOR_EMAIL=planmaxx@local",
-		"GIT_COMMITTER_NAME=PlanMaxx", "GIT_COMMITTER_EMAIL=planmaxx@local",
-	)
-}
-
-type gitExecError struct {
-	args   []string
-	output string
-	err    error
-}
-
-func (e *gitExecError) Error() string {
-	return fmt.Sprintf("git %s: %v: %s", strings.Join(e.args, " "), e.err, strings.TrimSpace(e.output))
-}
-
-func (e *gitExecError) Unwrap() error { return e.err }
-
-func gitCommandError(args []string, output []byte, err error) error {
-	return &gitExecError{args: append([]string(nil), args...), output: string(output), err: err}
-}
-
-func isMissingRevision(err error) bool {
-	var execErr *gitExecError
-	return errors.As(err, &execErr) && strings.Contains(execErr.output, "Needed a single revision")
 }
 
 func bundleLockPath(path string) string {

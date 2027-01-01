@@ -1,7 +1,7 @@
 # Release
 
 Tags matching `v*` trigger GitHub Actions to build and publish self-contained
-archives for Linux, macOS, and Windows on amd64 and arm64. Releases also include
+archives with third-party notices for Linux, macOS, and Windows on amd64 and arm64. Releases also include
 `SKILL.md`, `install.sh`, `install.ps1`, checksums, and GitHub's tagged source
 archive.
 
@@ -13,7 +13,10 @@ the working tree clean, and run the same release gates used by GitHub Actions:
 cd web && bun test && bunx tsc --noEmit
 cd ..
 go test ./...
+go mod download
 go mod verify
+bun scripts/notices.mjs --check
+./scripts/check-secrets.sh
 go vet ./...
 ./scripts/e2e-smoke.sh
 ./scripts/e2e-browser.sh
@@ -43,6 +46,7 @@ After publication, install the release and verify the packaged binary:
 
 ```bash
 planmaxx version
+planmaxx licenses
 planmaxx review --no-browser path/to/plan.md
 ```
 

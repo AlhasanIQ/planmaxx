@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AlhasanIQ/planmaxx/internal/gitstore"
 	"github.com/AlhasanIQ/planmaxx/internal/session"
 )
 
@@ -18,12 +19,12 @@ func ImportLegacyRevisionHistory(sourcePath, ref string, seed session.Session) (
 		return seed, false, err
 	}
 	defer os.RemoveAll(repo)
-	if oid, err := refOID(repo, ref); err != nil {
+	if oid, err := gitstore.RefOID(repo, ref); err != nil {
 		return seed, false, err
 	} else if oid == "" {
 		return seed, false, nil
 	}
-	out, err := gitOutput(repo, nil, "log", "--reverse", "--first-parent", "--format=%H%x00%aI%x00%s", ref)
+	out, err := gitstore.Output(repo, nil, "log", "--reverse", "--first-parent", "--format=%H%x00%aI%x00%s", ref)
 	if err != nil {
 		return seed, false, fmt.Errorf("read legacy revision history: %w", err)
 	}
@@ -43,7 +44,7 @@ func ImportLegacyRevisionHistory(sourcePath, ref string, seed session.Session) (
 		if err != nil {
 			return seed, false, fmt.Errorf("parse legacy revision time: %w", err)
 		}
-		plan, err := readPlanAt(repo, fields[0])
+		plan, err := gitstore.ReadPlanAt(repo, fields[0])
 		if err != nil {
 			return seed, false, err
 		}

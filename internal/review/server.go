@@ -23,7 +23,6 @@ import (
 	"github.com/AlhasanIQ/planmaxx/internal/sectioniter"
 	"github.com/AlhasanIQ/planmaxx/internal/session"
 	"github.com/AlhasanIQ/planmaxx/internal/sidequestions"
-	"github.com/go-git/go-git/v5/plumbing"
 )
 
 // The web UI is built separately into static/ (see scripts/build-web.sh).
@@ -1701,19 +1700,19 @@ func (s *Server) syncRevisionStoreLocked() error {
 		if revision.CommitID != "" {
 			continue
 		}
-		parent := plumbing.ZeroHash
+		parent := ""
 		if revision.ParentID != "" {
 			parentID := commits[revision.ParentID]
 			if parentID == "" {
 				return fmt.Errorf("revision %s has no persisted parent commit", revision.ID)
 			}
-			parent = plumbing.NewHash(parentID)
+			parent = parentID
 		}
 		hash, err := s.revisionStore.Commit(s.revisionPlanID, parent, revision.Plan, revision.Summary)
 		if err != nil {
 			return fmt.Errorf("persist revision %s in git store: %w", revision.ID, err)
 		}
-		revision.CommitID = hash.String()
+		revision.CommitID = hash
 		commits[revision.ID] = revision.CommitID
 	}
 	return nil
@@ -1767,7 +1766,7 @@ func readStoredRevision(bundle *BundleStore, store *revisions.Store, commitID st
 	if bundle != nil {
 		return bundle.ReadRevision(commitID)
 	}
-	return store.Read(plumbing.NewHash(commitID))
+	return store.Read(commitID)
 }
 
 func cloneSession(source session.Session) session.Session {

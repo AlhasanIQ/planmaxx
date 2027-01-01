@@ -21,7 +21,6 @@ import (
 	"github.com/AlhasanIQ/planmaxx/internal/sectioniter"
 	"github.com/AlhasanIQ/planmaxx/internal/session"
 	"github.com/AlhasanIQ/planmaxx/internal/sidequestions"
-	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/gorilla/websocket"
 )
 
@@ -250,7 +249,7 @@ func TestServerPersistsRevisionContentInGitStore(t *testing.T) {
 	if s.Revisions[1].CommitID == "" || s.Revisions[1].CommitID == s.Revisions[0].CommitID {
 		t.Fatalf("missing distinct commit IDs %+v", s.Revisions)
 	}
-	if got, err := store.Read(plumbing.NewHash(s.Revisions[1].CommitID)); err != nil || got != "# Plan\n- New" {
+	if got, err := store.Read(s.Revisions[1].CommitID); err != nil || got != "# Plan\n- New" {
 		t.Fatalf("stored revision %q, %v", got, err)
 	}
 	saved, ok, err := LoadAutosave(autosavePath)

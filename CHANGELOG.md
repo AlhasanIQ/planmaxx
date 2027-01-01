@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v0.12.2 - 2027-01-01
+
+- Use native Git for legacy review storage and migration, removing the second Git implementation.
+- Load the Shiki JavaScript engine directly and drop the unused Oniguruma engine.
+- Include third-party notices in every archive and expose them with `planmaxx licenses`.
+- Share the UI build across all targets, scan Git history for secrets and check dependency notices before publication.
+
 ## v0.12.1 - 2027-01-01
 
 - Validate and restore pending comments against the proposal, including blocks moved onto new lines.

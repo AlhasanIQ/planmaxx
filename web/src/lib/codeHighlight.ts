@@ -1,6 +1,6 @@
 import { closesFence, fenceMarker, type FenceMarker } from "./fences";
-import { createHighlighterCore } from "shiki/core";
-import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
+import { createHighlighterCore } from "@shikijs/core";
+import { createJavaScriptRegexEngine } from "@shikijs/engine-javascript";
 import typescript from "@shikijs/langs/typescript";
 import javascript from "@shikijs/langs/javascript";
 import json from "@shikijs/langs/json";

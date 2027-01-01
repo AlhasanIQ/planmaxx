@@ -1,76 +1,48 @@
-// Package revisions stores immutable plan bodies in a PlanMaxx-managed bare
-// Git repository. Review semantics remain in session metadata; Git owns blobs,
-// commits, parents, refs, and durable revision content.
+// Package revisions supports importing PlanMaxx's former bare Git stores.
 package revisions
 
 import (
-	"bytes"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"time"
 
-	"github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/plumbing"
-	"github.com/go-git/go-git/v5/plumbing/filemode"
-	"github.com/go-git/go-git/v5/plumbing/object"
-)
-
-const (
-	planFileName       = "plan.source"
-	legacyPlanFileName = "plan.md"
+	"github.com/AlhasanIQ/planmaxx/internal/gitstore"
 )
 
 var ErrHeadChanged = errors.New("revision head changed in another PlanMaxx process")
 
-type Store struct {
-	repo *git.Repository
-	path string
-}
+type Store struct{ path string }
 
 func Open(path string) (*Store, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return nil, fmt.Errorf("create revision store parent: %w", err)
-	}
 	release, err := acquireFileLock(repositoryLockPath(path))
 	if err != nil {
 		return nil, err
 	}
 	defer release()
-	repo, err := git.PlainOpen(path)
-	if err == git.ErrRepositoryNotExists {
-		repo, err = git.PlainInit(path, true)
+	if _, err := os.Stat(filepath.Join(path, "HEAD")); errors.Is(err, os.ErrNotExist) {
+		if _, err = gitstore.Output("", nil, "init", "--bare", "--object-format=sha1", "--", path); err != nil {
+			return nil, err
+		}
+	} else if err != nil {
+		return nil, err
 	}
-	if err != nil {
-		return nil, fmt.Errorf("open bare revision store: %w", err)
-	}
-	return &Store{repo: repo, path: path}, nil
+	return &Store{path: path}, nil
 }
 
-// OpenExisting opens a store without creating one. It is used only to migrate
-// the old cache-backed location into durable application data.
 func OpenExisting(path string) (*Store, bool, error) {
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(path, "HEAD")); errors.Is(err, os.ErrNotExist) {
 		return nil, false, nil
 	} else if err != nil {
-		return nil, false, fmt.Errorf("inspect existing bare revision store: %w", err)
-	}
-	release, err := acquireFileLock(repositoryLockPath(path))
-	if err != nil {
 		return nil, false, err
 	}
-	defer release()
-	repo, err := git.PlainOpen(path)
-	if err == git.ErrRepositoryNotExists {
-		return nil, false, nil
+	if _, err := gitstore.Output(path, nil, "rev-parse", "--git-dir"); err != nil {
+		return nil, false, err
 	}
-	if err != nil {
-		return nil, false, fmt.Errorf("open existing bare revision store: %w", err)
-	}
-	return &Store{repo: repo, path: path}, true, nil
+	return &Store{path: path}, true, nil
 }
 
 func PlanID(path string) string {
@@ -79,61 +51,49 @@ func PlanID(path string) string {
 }
 
 // PlanRef is the legacy ref imported into a per-plan review bundle.
-func PlanRef(planID string) string { return refName(planID).String() }
+func PlanRef(planID string) string { return "refs/planmaxx/plans/" + planID + "/head" }
 
 // Path exposes the legacy repository location for a one-time native Git fetch.
 func (s *Store) Path() string { return s.path }
 
-func (s *Store) HasPlan(planID string) bool {
-	_, err := s.Head(planID)
-	return err == nil
+func (s *Store) HasPlan(id string) bool {
+	h, err := s.Head(id)
+	return err == nil && h != ""
 }
 
-func (s *Store) Head(planID string) (plumbing.Hash, error) {
-	ref, err := s.repo.Reference(refName(planID), true)
-	if err != nil {
-		return plumbing.ZeroHash, err
-	}
-	return ref.Hash(), nil
+func (s *Store) Head(id string) (string, error) {
+	return gitstore.RefOID(s.path, PlanRef(id))
 }
 
-func (s *Store) Commit(planID string, parent plumbing.Hash, content, message string) (plumbing.Hash, error) {
-	var committed plumbing.Hash
+func (s *Store) Commit(id, parent, content, message string) (string, error) {
+	var commit string
 	err := s.withRepositoryWriteLock(func() error {
-		current, err := s.Head(planID)
-		if err != nil && err != plumbing.ErrReferenceNotFound {
+		current, err := s.Head(id)
+		if err != nil {
 			return err
 		}
 		if current != parent {
-			return fmt.Errorf("%w: expected %s, found %s", ErrHeadChanged, parent, current)
+			return ErrHeadChanged
 		}
-		blobHash, err := s.writeBlob(content)
+		blob, err := gitstore.HashObject(s.path, []byte(content))
 		if err != nil {
 			return err
 		}
-		tree := &object.Tree{Entries: []object.TreeEntry{{Name: planFileName, Mode: filemode.Regular, Hash: blobHash}}}
-		treeHash, err := s.writeTree(tree)
+		tree, err := gitstore.MakeTree(s.path, map[string]string{gitstore.PlanFile: blob})
 		if err != nil {
 			return err
 		}
-		now := time.Now().UTC()
-		commit := &object.Commit{TreeHash: treeHash, Author: object.Signature{Name: "PlanMaxx", Email: "planmaxx@local", When: now}, Committer: object.Signature{Name: "PlanMaxx", Email: "planmaxx@local", When: now}, Message: message}
-		if !parent.IsZero() {
-			commit.ParentHashes = []plumbing.Hash{parent}
-		}
-		committed, err = s.writeCommit(commit)
+		commit, err = gitstore.CommitTree(s.path, tree, parent, message, time.Now())
 		if err != nil {
 			return err
 		}
-		if err := s.repo.Storer.SetReference(plumbing.NewHashReference(refName(planID), committed)); err != nil {
-			return fmt.Errorf("advance plan ref: %w", err)
-		}
-		return nil
+		_, err = gitstore.Output(s.path, nil, "update-ref", PlanRef(id), commit, parent)
+		return err
 	})
 	if err != nil {
-		return plumbing.ZeroHash, err
+		return "", err
 	}
-	return committed, nil
+	return commit, nil
 }
 
 // WithPlanTransaction serializes all durable work for one logical plan across
@@ -167,183 +127,40 @@ func runtimeLockPath(kind, path string) string {
 	return filepath.Join(os.TempDir(), "planmaxx-locks", fmt.Sprintf("legacy-%s-%x.lock", kind, sum[:16]))
 }
 
-func (s *Store) Read(hash plumbing.Hash) (string, error) {
-	commit, err := s.repo.CommitObject(hash)
-	if err != nil {
-		return "", fmt.Errorf("read revision commit: %w", err)
+func (s *Store) Read(hash string) (string, error) {
+	if _, err := hex.DecodeString(hash); err != nil || len(hash) != 40 {
+		return "", errors.New("invalid legacy commit ID")
 	}
-	tree, err := commit.Tree()
-	if err != nil {
-		return "", err
-	}
-	file, err := tree.File(planFileName)
-	if err != nil {
-		file, err = tree.File(legacyPlanFileName)
-	}
-	if err != nil {
-		return "", err
-	}
-	r, err := file.Reader()
-	if err != nil {
-		return "", err
-	}
-	defer r.Close()
-	var out bytes.Buffer
-	if _, err := io.Copy(&out, r); err != nil {
-		return "", err
-	}
-	return out.String(), nil
+	return gitstore.ReadPlanAt(s.path, hash)
 }
 
-// MigratePlanFrom imports the reachable object graph and head ref for one plan
-// from the former cache-backed store. It never overwrites an existing durable
-// application-data ref.
-func (s *Store) MigratePlanFrom(source *Store, planID string) error {
+// MigratePlanFrom copies the named history without replacing an existing head.
+func (s *Store) MigratePlanFrom(source *Store, id string) error {
 	if source == nil || source.path == s.path {
 		return nil
 	}
-	head, err := source.Head(planID)
-	if err == plumbing.ErrReferenceNotFound {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("read legacy plan ref: %w", err)
+	head, err := source.Head(id)
+	if err != nil || head == "" {
+		return err
 	}
 	return s.withRepositoryWriteLock(func() error {
-		if _, err := s.Head(planID); err == nil {
-			return nil
-		} else if err != plumbing.ErrReferenceNotFound {
+		if current, err := s.Head(id); err != nil || current != "" {
 			return err
 		}
-		if err := copyCommitGraph(source, s, head, map[plumbing.Hash]bool{}); err != nil {
-			return fmt.Errorf("copy legacy revision graph: %w", err)
+		if _, err := gitstore.Output(s.path, nil, "fetch", "--no-tags", "--no-write-fetch-head", "--", source.path, head); err != nil {
+			return err
 		}
-		if err := s.repo.Storer.SetReference(plumbing.NewHashReference(refName(planID), head)); err != nil {
-			return fmt.Errorf("write migrated plan ref: %w", err)
-		}
-		return nil
+		_, err := gitstore.Output(s.path, nil, "update-ref", PlanRef(id), head, "")
+		return err
 	})
-}
-
-func copyCommitGraph(source, destination *Store, hash plumbing.Hash, copied map[plumbing.Hash]bool) error {
-	if copied[hash] {
-		return nil
-	}
-	copied[hash] = true
-	commit, err := source.repo.CommitObject(hash)
-	if err != nil {
-		return err
-	}
-	for _, parent := range commit.ParentHashes {
-		if err := copyCommitGraph(source, destination, parent, copied); err != nil {
-			return err
-		}
-	}
-	if err := copyTreeGraph(source, destination, commit.TreeHash, copied); err != nil {
-		return err
-	}
-	return copyEncodedObject(source, destination, hash)
-}
-
-func copyTreeGraph(source, destination *Store, hash plumbing.Hash, copied map[plumbing.Hash]bool) error {
-	if copied[hash] {
-		return nil
-	}
-	copied[hash] = true
-	tree, err := source.repo.TreeObject(hash)
-	if err != nil {
-		return err
-	}
-	for _, entry := range tree.Entries {
-		if entry.Mode == filemode.Dir {
-			if err := copyTreeGraph(source, destination, entry.Hash, copied); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := copyEncodedObject(source, destination, entry.Hash); err != nil {
-			return err
-		}
-	}
-	return copyEncodedObject(source, destination, hash)
-}
-
-func copyEncodedObject(source, destination *Store, hash plumbing.Hash) error {
-	if err := destination.repo.Storer.HasEncodedObject(hash); err == nil {
-		return nil
-	}
-	encoded, err := source.repo.Storer.EncodedObject(plumbing.AnyObject, hash)
-	if err != nil {
-		return err
-	}
-	copy := destination.repo.Storer.NewEncodedObject()
-	copy.SetType(encoded.Type())
-	copy.SetSize(encoded.Size())
-	reader, err := encoded.Reader()
-	if err != nil {
-		return err
-	}
-	defer reader.Close()
-	writer, err := copy.Writer()
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(writer, reader); err != nil {
-		_ = writer.Close()
-		return err
-	}
-	if err := writer.Close(); err != nil {
-		return err
-	}
-	written, err := destination.repo.Storer.SetEncodedObject(copy)
-	if err != nil {
-		return err
-	}
-	if written != hash {
-		return fmt.Errorf("copied object hash mismatch: expected %s, got %s", hash, written)
-	}
-	return nil
 }
 
 // Restore appends the selected historical content as a new commit. It never
 // rewrites history and therefore remains safe for durable review metadata.
-func (s *Store) Restore(planID string, current, historical plumbing.Hash) (plumbing.Hash, error) {
+func (s *Store) Restore(planID string, current, historical string) (string, error) {
 	content, err := s.Read(historical)
 	if err != nil {
-		return plumbing.ZeroHash, fmt.Errorf("read revision to restore: %w", err)
+		return "", fmt.Errorf("read revision to restore: %w", err)
 	}
 	return s.Commit(planID, current, content, "restore plan revision")
-}
-
-func refName(planID string) plumbing.ReferenceName {
-	return plumbing.ReferenceName("refs/planmaxx/plans/" + planID + "/head")
-}
-func (s *Store) writeBlob(content string) (plumbing.Hash, error) {
-	obj := &plumbing.MemoryObject{}
-	obj.SetType(plumbing.BlobObject)
-	w, err := obj.Writer()
-	if err != nil {
-		return plumbing.ZeroHash, err
-	}
-	if _, err = io.WriteString(w, content); err == nil {
-		err = w.Close()
-	}
-	if err != nil {
-		return plumbing.ZeroHash, err
-	}
-	return s.repo.Storer.SetEncodedObject(obj)
-}
-func (s *Store) writeTree(tree *object.Tree) (plumbing.Hash, error) {
-	obj := &plumbing.MemoryObject{}
-	if err := tree.Encode(obj); err != nil {
-		return plumbing.ZeroHash, err
-	}
-	return s.repo.Storer.SetEncodedObject(obj)
-}
-func (s *Store) writeCommit(commit *object.Commit) (plumbing.Hash, error) {
-	obj := &plumbing.MemoryObject{}
-	if err := commit.Encode(obj); err != nil {
-		return plumbing.ZeroHash, err
-	}
-	return s.repo.Storer.SetEncodedObject(obj)
 }
