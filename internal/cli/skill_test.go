@@ -862,7 +862,7 @@ func TestSkillInstallRefusesToOverwriteUnmanagedSkill(t *testing.T) {
 	}
 }
 
-func TestSkillInstallCodexDefaultWritesManagedSkillAndReminder(t *testing.T) {
+func TestSkillInstallCodexDefaultWritesManagedSkillWithoutReminder(t *testing.T) {
 	home := t.TempDir()
 	configDir := filepath.Join(t.TempDir(), "config")
 	setSkillTestDirs(t, home, configDir)
@@ -900,21 +900,10 @@ func TestSkillInstallCodexDefaultWritesManagedSkillAndReminder(t *testing.T) {
 	}
 
 	agentsPath := filepath.Join(home, ".codex", "AGENTS.md")
-	agentsBytes, err := os.ReadFile(agentsPath)
-	if err != nil {
-		t.Fatalf("read codex AGENTS.md: %v", err)
+	if _, err := os.Stat(agentsPath); !os.IsNotExist(err) {
+		t.Fatalf("install must not create AGENTS.md: %v", err)
 	}
-	agents := string(agentsBytes)
-	for _, want := range []string{
-		planmaxxReminderStart,
-		planmaxxReminderEnd,
-		"PlanMaxx",
-		"planmaxx skill",
-	} {
-		if !strings.Contains(agents, want) {
-			t.Fatalf("expected AGENTS reminder to contain %q, got %q", want, agents)
-		}
-	}
+
 }
 
 func TestSkillInstallCopyModeWritesRegularFile(t *testing.T) {
@@ -963,6 +952,13 @@ func TestSkillRemoveDeletesManagedInstallAndReminder(t *testing.T) {
 		t.Fatalf("skill install failed: %v", err)
 	}
 
+	dir := filepath.Join(home, ".codex")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte(planmaxxReminderStart+"\nlegacy\n"+planmaxxReminderEnd+"\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	removeCmd := NewRootCommand(&stdout, &stderr)
 	removeCmd.SetArgs([]string{"skill", "remove", "--target", "codex"})
 	if err := removeCmd.Execute(); err != nil {
@@ -1037,8 +1033,8 @@ func TestSkillInstallRepoScoped(t *testing.T) {
 	if _, err := os.Stat(repoSkill); err != nil {
 		t.Fatalf("expected repo skill install: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(repoDir, "AGENTS.md")); err != nil {
-		t.Fatalf("expected repo AGENTS.md reminder: %v", err)
+	if _, err := os.Stat(filepath.Join(repoDir, "AGENTS.md")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected repo AGENTS.md reminder: %v", err)
 	}
 	globalSkill := filepath.Join(home, ".agents", "skills", "planmaxx", "SKILL.md")
 	if _, err := os.Stat(globalSkill); !os.IsNotExist(err) {
@@ -1058,7 +1054,7 @@ func TestSkillReminderUpdatesSymlinkTargetWithoutReplacingSymlink(t *testing.T) 
 	SetEmbeddedSkillTemplate([]byte(planmaxxSkillTestTemplate()))
 
 	claudePath := filepath.Join(repoDir, "CLAUDE.md")
-	if err := os.WriteFile(claudePath, []byte("# Repository guidance\n"), 0o640); err != nil {
+	if err := os.WriteFile(claudePath, []byte("# Repository guidance\n"+planmaxxReminderStart+"\nlegacy\n"+planmaxxReminderEnd+"\n"), 0o640); err != nil {
 		t.Fatalf("write CLAUDE.md: %v", err)
 	}
 	agentsPath := filepath.Join(repoDir, "AGENTS.md")
@@ -1089,8 +1085,8 @@ func TestSkillReminderUpdatesSymlinkTargetWithoutReplacingSymlink(t *testing.T) 
 	if err != nil {
 		t.Fatalf("read CLAUDE.md after install: %v", err)
 	}
-	if !strings.Contains(string(claudeBytes), planmaxxReminderStart) {
-		t.Fatalf("expected reminder in symlink target, got %q", claudeBytes)
+	if string(claudeBytes) != "# Repository guidance\n" {
+		t.Fatalf("expected only original guidance in symlink target, got %q", claudeBytes)
 	}
 	if info, err := os.Stat(claudePath); err != nil {
 		t.Fatalf("stat CLAUDE.md: %v", err)
@@ -1368,4 +1364,15 @@ func markdownSection(t *testing.T, content string, heading string, nextHeading s
 		t.Fatalf("missing README heading %q after %q", nextHeading, heading)
 	}
 	return rest[:end]
+}
+
+func TestSkillRequiresExplicitRequest(t *testing.T) {
+	for _, skill := range [][]byte{defaultCodexSkillTemplate, defaultClaudeSkillTemplate, defaultGrokSkillTemplate} {
+		if !bytes.Contains(skill, []byte("description: Invoke only when the user explicitly requests PlanMaxx by name or enters /planmaxx.")) {
+			t.Error("missing explicit invocation requirement")
+		}
+	}
+	if !bytes.Contains(defaultClaudeSkillTemplate, []byte("disable-model-invocation: true")) {
+		t.Error("Claude must require manual invocation")
+	}
 }

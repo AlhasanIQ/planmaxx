@@ -1,11 +1,14 @@
 ---
 name: planmaxx
-description: Use when an agent-written plan, design, or spec needs user review before implementation, or when the user asks to review, approve, or iterate on a plan.
+description: Invoke only when the user explicitly requests PlanMaxx by name or enters /planmaxx.
 ---
 
 <!-- planmaxx-managed-skill -->
 
 # PlanMaxx
+
+Proceed only on an explicit request to use PlanMaxx. A mention in instructions,
+documentation, or a question about PlanMaxx is insufficient.
 
 1. Write the plan to a Markdown or HTML file.
 2. Run `planmaxx review <plan-file>`.

@@ -25,7 +25,6 @@ const (
 
 	planmaxxReminderStart = "<!-- planmaxx skill reminder:start -->"
 	planmaxxReminderEnd   = "<!-- planmaxx skill reminder:end -->"
-	planmaxxReminderBody  = "## PlanMaxx Skill\nWhen the PlanMaxx skill is installed, use it whenever an agent-written plan is ready for user review. Check the `planmaxx` skill before proceeding from planning to implementation."
 
 	planmaxxManagedSkillMarker = "<!-- planmaxx-managed-skill -->"
 
@@ -84,6 +83,14 @@ const (
 )
 
 var legacyManagedSkillHashes = map[string]struct{}{
+	// Stock v0.9.1 and v0.9.2 skills, before explicit invocation.
+	"47aff5e8518bf0e090af53a3c8c495b9a75f618c1d28a5f033b1701e6147d5a0": {},
+	"b0f621e0b36b04c0acc1978f91ff488037e9c2b5f7acd5cedd478b07e5b37f31": {},
+	"bbfe10b207bca0c1efc1c10142946ab4ee3c75a8521a934d1c2127e2344600ce": {},
+	"d938eb41c8caa494b5116875d69201702a19cef5ca75d374cdb9ed8b125d1c76": {},
+	"f7de0a5eae2f7de5c55dc06e8f3acb1924572c47a32e551791c2ecf2be564b2a": {},
+	"fffbef423114f34b5eaec996f545ab924009b08b9552ec6a01275cbec3581dc3": {},
+
 	"9570c87d0ccb0563a4c246034f752676a4b4fd5231392dd9b7736bc5eb1a6ab2": {},
 	"7fab2bb1d2b394df651269b2a565d81a379407d73c9c359c35a044e7e9ba7220": {},
 	"721a0c0c9028caa76758509f8c12a8edcb64a716fc463d7a81f8655c798b29a4": {},
@@ -298,14 +305,12 @@ func runSkillInstall(opts skillInstallOptions, stderr io.Writer) error {
 	}
 
 	if reminderFile != "" {
-		changed, err := ensurePlanmaxxReminder(reminderFile)
+		changed, err := removePlanmaxxReminder(reminderFile)
 		if err != nil {
-			return fmt.Errorf("update reminder in %s: %w", reminderFile, err)
+			return fmt.Errorf("remove reminder from %s: %w", reminderFile, err)
 		}
 		if changed {
-			fmt.Fprintf(stderr, "Updated PlanMaxx reminder in %s\n", reminderFile)
-		} else {
-			fmt.Fprintf(stderr, "PlanMaxx reminder already present in %s\n", reminderFile)
+			fmt.Fprintf(stderr, "Removed PlanMaxx reminder from %s\n", reminderFile)
 		}
 	}
 	reportSkillBinaryDiscoverability(stderr, target)
@@ -858,12 +863,13 @@ func isManagedSkillLink(linkTarget, linkPath, managedSource string) bool {
 }
 
 func isManagedSkillContent(content []byte) bool {
+	content = bytes.ReplaceAll(bytes.TrimSpace(content), []byte("\r\n"), []byte("\n"))
 	for _, template := range skillTemplatesEmbedded {
-		if bytes.Equal(bytes.TrimSpace(content), bytes.TrimSpace(template)) {
+		if bytes.Equal(content, bytes.ReplaceAll(bytes.TrimSpace(template), []byte("\r\n"), []byte("\n"))) {
 			return true
 		}
 	}
-	digest := sha256.Sum256(bytes.TrimSpace(content))
+	digest := sha256.Sum256(content)
 	_, ok := legacyManagedSkillHashes[hex.EncodeToString(digest[:])]
 	return ok
 }
@@ -877,14 +883,6 @@ func skillTargetDisplayName(target string) string {
 	default:
 		return "Codex"
 	}
-}
-
-func ensurePlanmaxxReminder(path string) (bool, error) {
-	return upsertManagedBlock(path, strings.Join([]string{
-		planmaxxReminderStart,
-		planmaxxReminderBody,
-		planmaxxReminderEnd,
-	}, "\n"))
 }
 
 func removePlanmaxxReminder(path string) (bool, error) {
@@ -908,40 +906,6 @@ func removePlanmaxxReminder(path string) (bool, error) {
 		updated = strings.TrimRight(updated, "\n") + "\n"
 	}
 	return writeFileIfChanged(path, []byte(updated))
-}
-
-func upsertManagedBlock(path string, desiredBlock string) (bool, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return false, err
-	}
-	currentBytes, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return false, err
-	}
-	current := string(currentBytes)
-	updated, changed := upsertPlanmaxxReminderBlock(current, desiredBlock)
-	if !changed {
-		return false, nil
-	}
-	return writeFilePreservingMode(path, []byte(updated))
-}
-
-func upsertPlanmaxxReminderBlock(content string, desiredBlock string) (string, bool) {
-	start := strings.Index(content, planmaxxReminderStart)
-	end := strings.Index(content, planmaxxReminderEnd)
-	if start >= 0 && end >= start {
-		end += len(planmaxxReminderEnd)
-		if content[start:end] == desiredBlock {
-			return content, false
-		}
-		return content[:start] + desiredBlock + content[end:], true
-	}
-
-	trimmed := strings.TrimRight(content, "\n")
-	if strings.TrimSpace(trimmed) == "" {
-		return desiredBlock + "\n", true
-	}
-	return trimmed + "\n\n" + desiredBlock + "\n", true
 }
 
 func writeFileIfChanged(path string, content []byte) (bool, error) {

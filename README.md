@@ -81,7 +81,14 @@ requires version 0.2.114 or newer.
 
 ### Install an agent skill
 
-Install after the binary:
+For on-demand use, install only the CLI and explicitly ask your agent to run
+`planmaxx review <plan-file>`. This keeps PlanMaxx out of skill listings.
+To retire an existing skill, run `planmaxx skill remove` for Codex and repeat
+with `--target claude` and `--target grok` as applicable. Add `--repo <path>`
+for a repository installation. Codex install and removal both clean up the
+legacy managed reminder in `AGENTS.md`.
+
+If you want a discoverable skill, install it separately:
 
 ```bash
 # Codex

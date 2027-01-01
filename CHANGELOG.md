@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v0.9.3 - 2027-01-01
+
+- Require explicit PlanMaxx requests in all skill descriptions and disable
+  automatic Claude invocation.
+- Clean up legacy Codex reminders on skill install or removal. Recognize
+  stock v0.9.1 and v0.9.2 copies while preserving customized skills.
+
 ## v0.9.2 - 2026-11-18
 
 - Improved Claude Code fork failure messages to include structured CLI and
